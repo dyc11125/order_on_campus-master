@@ -1,0 +1,120 @@
+version: "3.8"
+
+# =====================
+# 校园点餐系统 - Docker 部署
+# =====================
+# 使用方式：
+#   1. 在项目根目录创建 .env 文件（参考 .env.example）
+#   2. docker-compose up -d
+# =====================
+
+services:
+  # ===== MySQL 数据库 =====
+  mysql:
+    image: mysql:8.0
+    container_name: ooc-mysql
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
+      MYSQL_DATABASE: ${DB_NAME:-order_on_campus}
+      TZ: Asia/Shanghai
+    ports:
+       - "${DB_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docs/sql/order_on_campus.sql:/docker-entrypoint-initdb.d/init.sql
+    command:
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --default-time-zone=+8:00
+    healthcheck:
+      test: [ "CMD", "mysqladmin", "ping", "-h", "localhost" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ===== Redis 缓存 =====
+  redis:
+    image: redis:7-alpine
+    container_name: ooc-redis
+    restart: always
+    command: redis-server --appendonly yes
+    ports:
+       - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+
+  # ===== RabbitMQ 消息队列 =====
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: ooc-rabbitmq
+    restart: always
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-order_app}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
+    ports:
+       - "${RABBITMQ_PORT:-5672}:5672"
+       - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+  # ===== Spring Boot 后端 =====
+  backend:
+    build:
+      context: .
+      dockerfile: ./deploy/backend/Dockerfile
+    container_name: ooc-backend
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+    environment:
+      # 数据库连接（容器内用服务名 mysql 通信）
+      SPRING_DATASOURCE_DRUID_URL: jdbc:mysql://mysql:3306/${DB_NAME:-order_on_campus}?useSSL=false&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      SPRING_DATASOURCE_DRUID_USERNAME: ${DB_USER:-root}
+      SPRING_DATASOURCE_DRUID_PASSWORD: ${DB_PASSWORD}
+      # Redis 连接（容器内用服务名 redis 通信）
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PASSWORD: ${REDIS_PASSWORD}
+      # RabbitMQ 连接（容器内用服务名 rabbitmq 通信）
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: ${RABBITMQ_USER:-order_app}
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      # 上传文件目录
+      UPLOAD_DIR: /app/uploads
+      # 日志级别
+      LOGGING_LEVEL_COM_DYC_OOC: info
+      # 生产环境关闭 Swagger 文档和 Druid 监控
+      SPRINGDOC_ENABLED: false
+      DRUID_ENABLED: false
+    ports:
+      - "8099:8099"
+    volumes:
+      - uploads-data:/app/uploads
+
+  # ===== Nginx 前端 =====
+  frontend:
+    build:
+      context: .
+      dockerfile: ./deploy/frontend/Dockerfile
+    container_name: ooc-frontend
+    restart: always
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # 前端需先构建：cd Order_On_Campus_fronted && npm run build
+      - ./Order_On_Campus_fronted/dist:/usr/share/nginx/html:ro
+
+# ===== 持久化卷 =====
+volumes:
+  mysql-data:
+  redis-data:
+  rabbitmq-data:
+  uploads-data:

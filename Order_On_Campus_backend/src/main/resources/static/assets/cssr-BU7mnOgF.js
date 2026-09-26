@@ -1,0 +1,1 @@
+import{Pt as e,pn as t,un as n}from"./light-Qd9omagz.js";import{r}from"./flatten-C90ilTUm.js";var i=r?document?.fonts?.ready:void 0,a=!1;i===void 0?a=!0:i.then(()=>{a=!0});function o(e){if(a)return;let r=!1;t(()=>{a||i?.then(()=>{r||e()})}),n(()=>{r=!0})}var{c:s}=e(),c=`vueuc-style`;export{c as n,o as r,s as t};

@@ -1,0 +1,51 @@
+# IDE
+.idea/
+*.iml
+
+# Node
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+# 环境变量（包含数据库密码等敏感信息——不应提交到仓库）
+.env
+# 生产环境配置
+application-prod.yml
+
+# Java
+*.class
+*.jar
+*.war
+target/
+build/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude
+.claude/
+
+# Logs
+logs/
+*.log
+.playwright-mcp/
+
+# Uploads (runtime files)
+Order_On_Campus_backend/uploads/
+uploads/
+
+# 生产环境配置文件（不提交）
+application-prod.yml
+
+# 个人工作笔记（不进公开仓库）
+项目修改.md

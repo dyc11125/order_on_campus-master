@@ -1,0 +1,1 @@
+import{Fn as e,Sn as t,qt as n}from"./light-Qd9omagz.js";function r(r){let i=n(r),a=e(i.value);return t(i,e=>{a.value=e}),typeof r==`function`?a:{__v_isRef:!0,get value(){return a.value},set value(e){r.set(e)}}}function i(e){return e.replace(/#|\(|\)|,|\s|\./g,`_`)}export{r as n,i as t};

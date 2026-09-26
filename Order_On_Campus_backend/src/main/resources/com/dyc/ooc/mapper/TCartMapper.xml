@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dyc.ooc.mapper.TCartMapper">
+
+    <resultMap id="BaseResultMap" type="com.dyc.ooc.domain.pojo.TCart">
+            <id property="id" column="id" />
+            <result property="userId" column="user_id" />
+            <result property="dishId" column="dish_id" />
+            <result property="windowId" column="window_id" />
+            <result property="quantity" column="quantity" />
+            <result property="createTime" column="create_time" />
+    </resultMap>
+
+    <sql id="Base_Column_List">
+        id,user_id,dish_id,window_id,quantity,create_time
+    </sql>
+</mapper>
