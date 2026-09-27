@@ -82,6 +82,11 @@ const categories = [
   { key: 'drink', label: '饮料' },
 ]
 
+// 第一食堂主食类菜品已并入小吃：隐藏"主食"按钮
+const visibleCategories = computed(() =>
+  canteenId.value === '1' ? categories.filter(c => c.key !== 'main') : categories
+)
+
 
 const windowDishes = computed(() => {
   const wid = activeWindow.value?.id || windows.value[0]?.id
@@ -181,7 +186,7 @@ async function addToCart(dish, event) {
           <NButton @click="router.push('/')" size="small" round style="margin-right:4px;">
             <template #icon><NIcon :component="ArrowBackOutline" /></template>退出
           </NButton>
-          <NButton v-for="c in categories" :key="c.key"
+          <NButton v-for="c in visibleCategories" :key="c.key"
             :type="category === c.key ? 'primary' : 'default'" round size="small"
             @click="category = c.key"
           >

@@ -1,1 +1,0 @@
-import{n as e}from"./request-ChEFnFcJ.js";var t={list:t=>e.get(`/evaluations`,{params:t}),create:t=>e.post(`/evaluations`,t),reply:(t,n)=>e.post(`/evaluations/${t}/reply`,{reply:n}),myList:t=>e.get(`/evaluations/my`,{params:t}),myOrders:t=>e.get(`/evaluations/my-orders`,{params:{windowId:t}})};export{t};

@@ -30,9 +30,9 @@ CREATE TABLE `t_canteen`  (
 -- ----------------------------
 -- Records of t_canteen
 -- ----------------------------
-INSERT INTO `t_canteen` VALUES (1, '第一食堂（东区）', '教学楼A区一楼，主营各地风味美食', '东区教学楼A区1楼', '/uploads/5da5ded084814df49ae217fcb8f001d9.png', 1, 1, 7, '2025-08-01 00:00:00', '2026-06-19 20:54:53');
-INSERT INTO `t_canteen` VALUES (2, '第二食堂（西区）', '宿舍B区负一层，面食砂锅为特色', '西区宿舍B区B1层', '/uploads/d814620bcf574748b7cbeafe5486eb79.png', 1, 2, 8, '2025-08-01 00:00:00', '2026-06-19 21:38:49');
-INSERT INTO `t_canteen` VALUES (3, '第三食堂（南区）', '图书馆旁，饮品小吃简餐', '南区图书馆东侧1楼', '/uploads/4da8f99887e9402abb5529ab080ce3ba.jpeg', 1, 3, 10, '2025-08-15 00:00:00', '2026-06-18 12:09:32');
+INSERT INTO `t_canteen` VALUES (1, '第一食堂（东区）', '教学楼A区一楼，主营各地风味美食', '东区教学楼A区1楼', '/images/canteen-1.jpg', 1, 1, 7, '2025-08-01 00:00:00', '2026-06-19 20:54:53');
+INSERT INTO `t_canteen` VALUES (2, '第二食堂（西区）', '宿舍B区负一层，面食砂锅为特色', '西区宿舍B区B1层', '/images/canteen-2.jpg', 1, 2, 8, '2025-08-01 00:00:00', '2026-06-19 21:38:49');
+INSERT INTO `t_canteen` VALUES (3, '教职工餐厅', '图书馆旁，饮品小吃简餐', '南区图书馆东侧1楼', '/images/canteen-3.jpg', 1, 3, 10, '2025-08-15 00:00:00', '2026-06-18 12:09:32');
 
 -- ----------------------------
 -- Table structure for t_cart
@@ -88,14 +88,14 @@ CREATE TABLE `t_dish`  (
 -- ----------------------------
 -- Records of t_dish
 -- ----------------------------
-INSERT INTO `t_dish` VALUES (1, 1, '麻辣烫（大碗）', 15.00, 'https://picsum.photos/seed/d1/400/300', 'main', 15, 1, 155, '新鲜蔬菜+粉丝+豆腐+各种丸类', '2025-08-15 08:30:00', '2026-06-17 14:45:12');
-INSERT INTO `t_dish` VALUES (2, 1, '麻辣烫（小碗）', 10.00, 'https://picsum.photos/seed/d2/400/300', 'main', 45, 1, 110, '一人份小碗麻辣烫', '2025-08-15 08:30:00', '2026-06-17 14:45:12');
-INSERT INTO `t_dish` VALUES (3, 1, '冒菜套餐', 18.00, 'https://picsum.photos/seed/d3/400/300', 'main', 26, 1, 92, '午餐肉+鹌鹑蛋+金针菇+土豆片', '2025-08-15 08:30:00', '2026-06-17 14:45:12');
+INSERT INTO `t_dish` VALUES (1, 1, '麻辣烫（大碗）', 15.00, 'https://picsum.photos/seed/d1/400/300', 'snack', 15, 1, 155, '新鲜蔬菜+粉丝+豆腐+各种丸类', '2025-08-15 08:30:00', '2026-06-17 14:45:12');
+INSERT INTO `t_dish` VALUES (2, 1, '麻辣烫（小碗）', 10.00, 'https://picsum.photos/seed/d2/400/300', 'snack', 45, 1, 110, '一人份小碗麻辣烫', '2025-08-15 08:30:00', '2026-06-17 14:45:12');
+INSERT INTO `t_dish` VALUES (3, 1, '冒菜套餐', 18.00, 'https://picsum.photos/seed/d3/400/300', 'snack', 26, 1, 92, '午餐肉+鹌鹑蛋+金针菇+土豆片', '2025-08-15 08:30:00', '2026-06-17 14:45:12');
 INSERT INTO `t_dish` VALUES (4, 1, '关东煮（10串）', 12.00, 'https://picsum.photos/seed/d4/400/300', 'snack', 22, 1, 68, '鱼丸虾丸蟹棒等10串', '2025-08-15 08:30:00', '2026-06-17 14:45:12');
-INSERT INTO `t_dish` VALUES (5, 2, '鱼香肉丝套餐', 15.00, 'https://picsum.photos/seed/d5/400/300', 'main', 40, 1, 110, '鱼香肉丝+青菜+米饭', '2025-08-15 09:00:00', '2026-06-17 14:45:12');
-INSERT INTO `t_dish` VALUES (6, 2, '红烧肉套餐', 18.00, 'https://picsum.photos/seed/d6/400/300', 'main', 34, 1, 86, '红烧肉+土豆丝+例汤+米饭', '2025-08-15 09:00:00', '2026-06-17 14:45:12');
-INSERT INTO `t_dish` VALUES (7, 2, '鸡腿饭', 16.00, 'https://picsum.photos/seed/d7/400/300', 'main', 44, 1, 131, '大鸡腿+时蔬+米饭+卤蛋', '2025-08-15 09:00:00', '2026-06-17 14:45:12');
-INSERT INTO `t_dish` VALUES (8, 2, '番茄炒蛋盖饭', 12.00, 'https://picsum.photos/seed/d8/400/300', 'main', 49, 1, 91, '番茄炒蛋+米饭', '2025-08-15 09:00:00', '2026-06-17 14:45:12');
+INSERT INTO `t_dish` VALUES (5, 2, '鱼香肉丝套餐', 15.00, 'https://picsum.photos/seed/d5/400/300', 'snack', 40, 1, 110, '鱼香肉丝+青菜+米饭', '2025-08-15 09:00:00', '2026-06-17 14:45:12');
+INSERT INTO `t_dish` VALUES (6, 2, '红烧肉套餐', 18.00, 'https://picsum.photos/seed/d6/400/300', 'snack', 34, 1, 86, '红烧肉+土豆丝+例汤+米饭', '2025-08-15 09:00:00', '2026-06-17 14:45:12');
+INSERT INTO `t_dish` VALUES (7, 2, '鸡腿饭', 16.00, 'https://picsum.photos/seed/d7/400/300', 'snack', 44, 1, 131, '大鸡腿+时蔬+米饭+卤蛋', '2025-08-15 09:00:00', '2026-06-17 14:45:12');
+INSERT INTO `t_dish` VALUES (8, 2, '番茄炒蛋盖饭', 12.00, 'https://picsum.photos/seed/d8/400/300', 'snack', 49, 1, 91, '番茄炒蛋+米饭', '2025-08-15 09:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_dish` VALUES (9, 3, '兰州牛肉拉面', 14.00, 'https://picsum.photos/seed/d9/400/300', 'main', 48, 1, 152, '正宗兰州牛肉面，汤清味浓', '2025-08-16 08:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_dish` VALUES (10, 3, '刀削面（油泼）', 13.00, 'https://picsum.photos/seed/d10/400/300', 'main', 42, 1, 103, '油泼刀削面，香辣可口', '2025-08-16 08:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_dish` VALUES (11, 3, '老北京炸酱面', 12.00, 'https://picsum.photos/seed/d11/400/300', 'main', 38, 1, 82, '正宗炸酱面配黄瓜丝', '2025-08-16 08:00:00', '2026-06-17 14:45:12');
@@ -392,7 +392,7 @@ CREATE TABLE `t_window`  (
 -- ----------------------------
 -- Records of t_window
 -- ----------------------------
-INSERT INTO `t_window` VALUES (1, 1, '1号窗口·麻辣烫', '麻辣烫、冒菜、关东煮', 7, 'https://picsum.photos/seed/w1/400/300', 1, 1, '2025-08-15 08:00:00', '2026-06-17 14:45:12');
+INSERT INTO `t_window` VALUES (1, 1, '1号窗口-小吃', '麻辣烫、冒菜、关东煮', 7, 'https://picsum.photos/seed/w1/400/300', 1, 1, '2025-08-15 08:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_window` VALUES (2, 1, '2号窗口·精品快餐', '两荤一素套餐、盖浇饭', 8, 'https://picsum.photos/seed/w2/400/300', 1, 2, '2025-08-15 08:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_window` VALUES (3, 2, '3号窗口·兰州拉面', '牛肉拉面、刀削面、炸酱面', NULL, 'https://picsum.photos/seed/w3/400/300', 1, 1, '2025-08-15 08:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_window` VALUES (4, 2, '4号窗口·砂锅居', '砂锅豆腐、砂锅丸子、砂锅鸡', NULL, 'https://picsum.photos/seed/w4/400/300', 1, 2, '2025-08-15 08:00:00', '2026-06-17 14:45:12');

@@ -1,0 +1,1 @@
+import{n as e}from"./request-Ct7mxIS2.js";var t={window:(t,n)=>e.get(`/stats/window/${t}`,{params:n}),overview:t=>e.get(`/stats/overview`,{params:t})};export{t};

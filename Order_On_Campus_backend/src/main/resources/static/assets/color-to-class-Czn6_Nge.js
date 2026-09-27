@@ -1,0 +1,1 @@
+import{En as e,Zt as t,zn as n}from"./Icon-HQkdrn-v.js";function r(r){let i=t(r),a=n(i.value);return e(i,e=>{a.value=e}),typeof r==`function`?a:{__v_isRef:!0,get value(){return a.value},set value(e){r.set(e)}}}function i(e){return e.replace(/#|\(|\)|,|\s|\./g,`_`)}export{r as n,i as t};

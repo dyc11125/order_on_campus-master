@@ -1,0 +1,1 @@
+import{n as e}from"./request-Ct7mxIS2.js";var t={list:t=>e.get(`/notifications`,{params:t}),unreadCount:()=>e.get(`/notifications/unread-count`),read:t=>e.put(`/notifications/${t}/read`),readAll:()=>e.put(`/notifications/read-all`)};export{t as notificationApi};

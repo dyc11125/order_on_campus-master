@@ -1,13 +1,18 @@
 <script setup>
 import { onMounted, onUnmounted, h } from 'vue'
 import { useRouter } from 'vue-router'
-import { useNotification, NButton } from 'naive-ui'
+import { useMessage, useNotification, NButton } from 'naive-ui'
 import { useUserStore } from '@/store/user'
 import { onMessage } from '@/utils/websocket'
+import { registerMsgHandlers } from '@/api/request'
 
 const notif = useNotification()
+const msg = useMessage()
 const user = useUserStore()
 const router = useRouter()
+
+// 全局注册请求提示（本组件挂载于所有登录后页面，硬刷新后错误/成功提示也不会丢失）
+registerMsgHandlers({ onError: (t) => msg.error(t), onSuccess: (t) => msg.success(t) })
 
 let unregister = null
 

@@ -30,9 +30,16 @@ async function confirmPay() {
   try {
     await orderApi.pay(order.value.orderId, payForm.value.method)
     showPay.value = false
-    const res = await orderApi.detail(order.value.orderId)
-    if (res.data) order.value = res.data
-  } catch {}
+    // 支付成功：本地立即更新状态，页面无需刷新即显示"已支付待制作"
+    order.value.status = 1
+    order.value.statusText = '已支付待制作'
+    order.value.payTime = new Date().toISOString()
+    // 再拉一次详情同步时间线等信息（失败不影响状态展示）
+    try {
+      const res = await orderApi.detail(order.value.orderId)
+      if (res.data) order.value = res.data
+    } catch { /* 忽略：本地状态已更新 */ }
+  } catch { /* 拦截器已自动提示 */ }
   payForm.value.paying = false
 }
 
@@ -129,6 +136,9 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       <NButton size="large" round @click="doCancel">取消订单</NButton>
     </div>
     <NText v-if="order.status === 0 && order.payExpireTime && new Date(order.payExpireTime).getTime() <= Date.now()" depth="3" style="text-align:center;display:block;margin-bottom:var(--space-lg);">⏰ 支付已过期</NText>
+    <div v-if="order.status === 1" style="margin-bottom:var(--space-lg);">
+      <NButton type="default" size="large" round block disabled>已支付</NButton>
+    </div>
     <div v-if="order.status === 3" style="margin-bottom:var(--space-lg);text-align:center;">
       <NButton type="primary" size="large" round @click="showEval = true">
         <template #icon><NIcon :component="StarOutline" /></template>去评价
