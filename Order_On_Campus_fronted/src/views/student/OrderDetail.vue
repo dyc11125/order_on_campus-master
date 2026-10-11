@@ -14,6 +14,7 @@ const showEval = ref(false)
 const showPay = ref(false)
 const evalForm = ref({ rating: 5, content: '' })
 const payForm = ref({ method: 'alipay', paying: false })
+const myEval = ref(null)
 
 const statusMap = { 0: '待支付', 1: '待制作', 2: '待取餐', 3: '已取餐', 4: '已取消' }
 
@@ -47,9 +48,19 @@ async function submitEval() {
   try {
     if (order.value) {
       await evaluationApi.create({ orderId: order.value.orderId, rating: evalForm.value.rating, content: evalForm.value.content })
+      await loadMyEval()
     }
   } catch { /* 拦截器已自动提示 */ }
   showEval.value = false
+}
+
+// 拉取本单已提交的评价（含老板回复），无则显示"去评价"
+async function loadMyEval() {
+  if (!order.value) return
+  try {
+    const res = await evaluationApi.getByOrder(order.value.orderId)
+    myEval.value = res.data || null
+  } catch { myEval.value = null }
 }
 
 // ========== 倒计时 ==========
@@ -71,6 +82,7 @@ onMounted(async () => {
   const id = route.params.id
   if (!id) return
   try { const res = await orderApi.detail(id); order.value = res.data || null } catch { order.value = null }
+  if (order.value && order.value.status === 3) loadMyEval()
 })
 onUnmounted(() => { if (timer) clearInterval(timer) })
 </script>
@@ -131,18 +143,36 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
     </NCard>
 
     <!-- Actions -->
+    <!-- 注意：两个按钮各 flex:1 平分一行。第一版给「立即支付」加了 block（width:100%），
+         在 flex 行里会把「取消订单」整段挤出卡片右侧（宽屏飘在卡片外、窄屏超viewport被裁） -->
     <div v-if="order.status === 0 && order.payExpireTime && new Date(order.payExpireTime).getTime() > Date.now()" style="display:flex;gap:12px;margin-bottom:var(--space-lg);">
-      <NButton type="primary" size="large" round block @click="openPayModal">立即支付</NButton>
-      <NButton size="large" round @click="doCancel">取消订单</NButton>
+      <NButton type="primary" size="large" round style="flex:1;" @click="openPayModal">立即支付</NButton>
+      <NButton size="large" round style="flex:1;" @click="doCancel">取消订单</NButton>
     </div>
     <NText v-if="order.status === 0 && order.payExpireTime && new Date(order.payExpireTime).getTime() <= Date.now()" depth="3" style="text-align:center;display:block;margin-bottom:var(--space-lg);">⏰ 支付已过期</NText>
     <div v-if="order.status === 1" style="margin-bottom:var(--space-lg);">
       <NButton type="default" size="large" round block disabled>已支付</NButton>
     </div>
     <div v-if="order.status === 3" style="margin-bottom:var(--space-lg);text-align:center;">
-      <NButton type="primary" size="large" round @click="showEval = true">
+      <NButton v-if="!myEval" type="primary" size="large" round @click="showEval = true">
         <template #icon><NIcon :component="StarOutline" /></template>去评价
       </NButton>
+      <!-- 已评价：展示我的评价与老板回复 -->
+      <NCard v-else title="我的评价" style="text-align:left;border-radius:var(--radius-lg);">
+        <NRate :value="myEval.rating" readonly size="large" />
+        <NText style="display:block;margin-top:8px;">{{ myEval.content || '（未填写文字评价）' }}</NText>
+        <NText depth="3" style="display:block;margin-top:4px;font-size:0.85rem;">评价时间：{{ myEval.createTime }}</NText>
+        <template v-if="myEval.reply">
+          <NDivider style="margin:12px 0;" />
+          <div style="background:var(--color-bg);border-radius:var(--radius-md);padding:12px 16px;">
+            <NText strong style="display:flex;align-items:center;gap:6px;">
+              <NIcon :component="ChatboxOutline" />老板回复
+            </NText>
+            <NText style="display:block;margin-top:6px;">{{ myEval.reply }}</NText>
+            <NText v-if="myEval.replyTime" depth="3" style="display:block;margin-top:4px;font-size:0.85rem;">回复时间：{{ myEval.replyTime }}</NText>
+          </div>
+        </template>
+      </NCard>
     </div>
 
     <!-- Payment Modal -->

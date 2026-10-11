@@ -119,7 +119,7 @@ function isExpired(o) {
 }
 
 async function doPickup(o) {
-  try { await orderApi.pickup(o.orderId, o.pickupNo); o.status = 3 } catch {}
+  try { await orderApi.confirmPickup(o.orderId, o.pickupNo); o.status = 3 } catch {}
 }
 
 const showEval = ref(false)
@@ -189,7 +189,10 @@ onUnmounted(() => {
                 </NTag>
               </div>
               <div class="oi-info">
-                <div class="oi-pickup">取餐号 {{ o.pickupNo }}</div>
+                <div class="oi-pickup">
+                  取餐号 {{ o.pickupNo }}
+                  <NTag v-if="o.seckillActivityId" type="error" size="tiny" round :bordered="false" style="margin-left:6px;">秒杀</NTag>
+                </div>
                 <div class="oi-meta">{{ o.windowName }} · {{ o.pickupTimeSlot }}</div>
               </div>
               <div class="oi-amount">¥{{ o.totalAmount }}</div>

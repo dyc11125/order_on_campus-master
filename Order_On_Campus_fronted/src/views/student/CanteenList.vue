@@ -1,9 +1,10 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { canteenApi } from '@/api/canteen'
-import { NSkeleton, NCard, NIcon, NTag, NEmpty, NText } from 'naive-ui'
-import { LocationOutline, ChevronForwardOutline, ChevronBackOutline } from '@vicons/ionicons5'
+import { seckillApi } from '@/api/seckill'
+import { NSkeleton, NCard, NIcon, NTag, NEmpty, NText, NButton } from 'naive-ui'
+import { LocationOutline, ChevronForwardOutline, ChevronBackOutline, FlashOutline } from '@vicons/ionicons5'
 
 const slides = ['/images/canteen-1.jpg', '/images/canteen-2.jpg', '/images/canteen-3.jpg']
 const currentSlide = ref(0)
@@ -26,6 +27,70 @@ onMounted(async () => {
   try { const res = await canteenApi.list({ status: 1 }); canteens.value = res.data.records || [] } catch {}
   finally { loading.value = false }
 })
+
+// ========== 今日特价秒杀卡片 ==========
+const seckill = ref(null)
+const now = ref(Date.now())
+const clockOffset = ref(0)
+const seckilling = ref(false)
+let seckillTimer = null
+
+/** 用服务器时间校准后的当前时间（毫秒），倒计时以它为准 */
+const serverNow = computed(() => now.value + clockOffset.value)
+
+onMounted(async () => {
+  seckillTimer = setInterval(() => { now.value = Date.now() }, 1000)
+  try {
+    const res = await seckillApi.list({ page: 1, size: 50 })
+    const records = res.data?.records || []
+    if (records.length) clockOffset.value = records[0].serverTimeMillis - Date.now()
+    // 优先展示进行中的活动，其次未开始的
+    seckill.value = records.find(a => a.statusText === '进行中')
+      || records.find(a => a.statusText === '未开始')
+      || null
+  } catch { seckill.value = null }
+})
+
+onUnmounted(() => { if (seckillTimer) clearInterval(seckillTimer) })
+
+function seckillCountdown() {
+  const a = seckill.value
+  if (!a) return '--:--:--'
+  const target = a.statusText === '进行中' ? a.endTimeMillis : a.startTimeMillis
+  const diff = (target || 0) - serverNow.value
+  if (diff <= 0) return '00:00:00'
+  const h = Math.floor(diff / 3600000)
+  const m = Math.floor((diff % 3600000) / 60000)
+  const s = Math.floor((diff % 60000) / 1000)
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+function btnState() {
+  const a = seckill.value
+  if (!a) return { text: '立即抢购', disabled: true }
+  if (a.statusText === '已结束' || a.statusText === '已停用') return { text: '已结束', disabled: true }
+  if (a.statusText === '未开始') return { text: '即将开始', disabled: true }
+  if (a.remaining <= 0) return { text: '已抢光', disabled: true }
+  return { text: '立即抢购', disabled: false }
+}
+
+function isLoggedIn() {
+  const t = localStorage.getItem('token')
+  return !!t && t !== 'undefined' && t !== 'null'
+}
+
+async function seckillNow() {
+  const a = seckill.value
+  if (!a) return
+  if (a.statusText !== '进行中') { router.push('/seckill'); return }
+  if (!isLoggedIn()) { router.push('/login'); return }
+  seckilling.value = true
+  try {
+    await seckillApi.seckill(a.id, {})
+    router.push('/orders') // 抢购成功 → 去我的订单支付
+  } catch { /* 错误提示由全局拦截器统一弹出 */ }
+  finally { seckilling.value = false }
+}
 </script>
 
 <template>
@@ -48,6 +113,36 @@ onMounted(async () => {
       </button>
       <div class="hero-dots">
         <button v-for="(img, i) in slides" :key="i" class="hero-dot" :class="{ active: currentSlide === i }" @click="currentSlide = i" />
+      </div>
+    </div>
+
+    <!-- 今日特价秒杀卡片 -->
+    <div class="content-section">
+      <div v-if="seckill" class="seckill-banner" @click="router.push('/seckill')">
+        <img :src="seckill.dishImage || '/images/canteen-1.jpg'" :alt="seckill.dishName" class="banner-img"
+             loading="lazy" @error="$event.target.src = '/images/canteen-1.jpg'" />
+        <div class="banner-info">
+          <div class="banner-tag-row">
+            <span class="banner-flame">🔥</span>
+            <span class="banner-title">今日特价 · {{ seckill.dishName }}</span>
+          </div>
+          <div class="banner-prices">
+            <span class="banner-price">¥{{ seckill.seckillPrice }}</span>
+            <span class="banner-origin">原价 ¥{{ seckill.originalPrice }}</span>
+            <span class="banner-stock" :class="{ low: seckill.remaining <= 10 }">仅剩 {{ seckill.remaining }} 份</span>
+          </div>
+        </div>
+        <div class="banner-right">
+          <div class="banner-countdown">
+            <span class="cd-label">{{ seckill.statusText === '进行中' ? '离活动结束还有' : '距开抢' }}</span>
+            <span class="cd-num">{{ seckillCountdown() }}</span>
+          </div>
+          <NButton type="error" size="large" round class="banner-btn"
+                   :disabled="btnState().disabled" :loading="seckilling" @click.stop="seckillNow">
+            <template #icon><NIcon :component="FlashOutline" /></template>
+            {{ btnState().text }}
+          </NButton>
+        </div>
       </div>
     </div>
 
@@ -304,6 +399,38 @@ onMounted(async () => {
   gap: 16px;
 }
 .skeleton-card { border-radius: 12px; }
+
+/* 今日特价秒杀卡片 */
+.seckill-banner {
+  display: flex; align-items: center; gap: 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-light);
+  border-radius: 14px; padding: 12px 16px; margin-bottom: 20px;
+  cursor: pointer; transition: transform .15s ease, box-shadow .15s ease;
+  box-shadow: 0 2px 10px rgba(0,0,0,.05);
+}
+.seckill-banner:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0,0,0,.1); }
+.banner-img { width: 84px; height: 84px; object-fit: cover; border-radius: 10px; flex-shrink: 0; }
+.banner-info { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.banner-tag-row { display: flex; align-items: center; gap: 6px; }
+.banner-flame { font-size: 1.15rem; }
+.banner-title { font-weight: 700; color: var(--color-text); font-size: 1.02rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.banner-prices { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.banner-price { font-size: 1.35rem; font-weight: 700; color: var(--color-danger); }
+.banner-origin { font-size: 0.85rem; color: var(--color-text-muted); text-decoration: line-through; }
+.banner-stock { font-size: 0.78rem; color: var(--color-warning); }
+.banner-stock.low { color: var(--color-danger); font-weight: 700; }
+
+.banner-right { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; flex-shrink: 0; }
+.banner-countdown { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.cd-label { font-size: 0.75rem; color: var(--color-text-muted); }
+.cd-num { font-size: 1.15rem; font-weight: 700; color: var(--color-danger); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+  .banner-right { flex-direction: row; align-items: center; width: 100%; justify-content: space-between; }
+  .seckill-banner { flex-wrap: wrap; }
+  .banner-countdown { align-items: flex-start; }
+}
 
 @media (max-width: 900px) {
   .canteen-grid { grid-template-columns: 1fr; }

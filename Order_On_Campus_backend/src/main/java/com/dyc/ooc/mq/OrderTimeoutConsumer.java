@@ -7,12 +7,11 @@ import com.dyc.ooc.mapper.TDishMapper;
 import com.dyc.ooc.mapper.TOrderDetailMapper;
 import com.dyc.ooc.mapper.TOrderMapper;
 import com.dyc.ooc.domain.pojo.TDish;
+import com.dyc.ooc.service.TSeckillActivityService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,10 +26,13 @@ import java.util.List;
  * 监听死信队列，24 小时后收到延迟消息，
  * 检查订单状态：仍为待支付(status=0) → 删除订单 + 恢复库存
  *               已支付/已取消 → 忽略
+ * <p>
+ * 注意：不要加 @ConditionalOnBean(RabbitTemplate.class)——RabbitTemplate 是自动配置
+ * Bean，组件扫描阶段还没注册，条件恒为 false 导致消费者从不启动（2026-09-29 排查
+ * 发现 cancel/pickup 队列堆积正是此原因）。RabbitMQ 断连时监听容器自行重连即可。
  */
 @Slf4j
 @Component
-@ConditionalOnBean(RabbitTemplate.class)
 public class OrderTimeoutConsumer {
 
     @Autowired
@@ -39,6 +41,8 @@ public class OrderTimeoutConsumer {
     private TOrderDetailMapper tOrderDetailMapper;
     @Autowired
     private TDishMapper tDishMapper;
+    @Autowired
+    private TSeckillActivityService tSeckillActivityService;
 
     @RabbitListener(queues = "order.cancel.queue")
     @Transactional
@@ -68,9 +72,13 @@ public class OrderTimeoutConsumer {
                         tDishMapper.updateById(dish);
                     }
                 }
-                // 2. 删除订单详情
+                // 2. 秒杀订单额外回补：Redis 秒杀库存 + 释放一人一单占位 + DB 已售 -1（取消专用回补）
+                if (order.getSeckillActivityId() != null) {
+                    tSeckillActivityService.compensateOnCancel(order.getSeckillActivityId(), order.getUserId());
+                }
+                // 3. 删除订单详情
                 tOrderDetailMapper.delete(detailWrapper);
-                // 3. 删除订单
+                // 4. 删除订单
                 tOrderMapper.deleteById(orderId);
                 log.info("[MQ] 订单 {} 已自动取消并恢复库存", orderId);
             } else {

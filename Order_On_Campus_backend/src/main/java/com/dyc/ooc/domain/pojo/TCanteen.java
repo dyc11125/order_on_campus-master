@@ -67,6 +67,18 @@ public class TCanteen implements Serializable {
      */
     private LocalDateTime updateTime;
 
+    /**
+     * 窗口数（列表展示用，非表字段）
+     */
+    @TableField(exist = false)
+    private Integer windowCount;
+
+    /**
+     * 管理员姓名（列表展示用，非表字段，按 adminId 关联查询）
+     */
+    @TableField(exist = false)
+    private String adminName;
+
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;
 

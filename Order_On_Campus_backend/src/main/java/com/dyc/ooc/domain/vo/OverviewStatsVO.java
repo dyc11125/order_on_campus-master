@@ -23,19 +23,11 @@ public class OverviewStatsVO {
     private BigDecimal avgOrderAmount;
     /** 窗口评分排行 */
     private List<WindowRanking> windowRatingRanking;
-    /** 近30天订单趋势 */
-    private List<DailyTrend> monthlyOrderTrend;
 
     @Data
     public static class WindowRanking {
         private String windowName;
         private Double avgRating;
         private Integer orderCount;
-    }
-
-    @Data
-    public static class DailyTrend {
-        private String date;
-        private Integer count;
     }
 }

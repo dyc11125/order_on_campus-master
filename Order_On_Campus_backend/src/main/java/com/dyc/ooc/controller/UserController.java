@@ -183,6 +183,11 @@ public class UserController {
             return SaResult.error("用户不存在");
         }
 
+        // 工号/学号是登录键，不允许修改（改它会破坏登录与初始化器幂等判断）
+        if (tUser.getUserId() != null && !tUser.getUserId().equals(existing.getUserId())) {
+            return SaResult.error("工号/学号不可修改");
+        }
+
         tUser.setId(id);
         // 密码字段不允许通过此接口修改，保持原值
         tUser.setPassword(existing.getPassword());
@@ -209,6 +214,29 @@ public class UserController {
     }
 
     /**
+     * 踢人下线（系统管理员强制指定用户退出登录并禁用账号，登录接口拒绝禁用账号）
+     */
+    @PostMapping("/{id}/kickout")
+    @Operation(summary = "踢人下线", description = "系统管理员强制指定用户下线并禁用账号，其所有登录会话立即失效且无法重新登录")
+    @SaCheckRole("system_admin")
+    public SaResult kickout(@PathVariable("id") Long id) {
+        log.info("踢人下线, id={}", id);
+        TUser existing = tUserService.getById(id);
+        if (existing == null) {
+            return SaResult.error("用户不存在");
+        }
+        // 禁用账号（登录接口校验 status，禁用后无法重新登录）
+        TUser update = new TUser();
+        update.setId(id);
+        update.setStatus(0);
+        update.setUpdateTime(LocalDateTime.now());
+        tUserService.updateById(update);
+        // 踢掉现有全部登录会话（会话在 Redis，即时全局生效）
+        StpUtil.kickout(id);
+        return SaResult.ok("已强制该用户下线并禁用账号");
+    }
+
+    /**
      * 启用/禁用用户
      */
     @PatchMapping("/{id}/status")
@@ -232,7 +260,11 @@ public class UserController {
         update.setUpdateTime(LocalDateTime.now());
 
         boolean updated = tUserService.updateById(update);
-        return updated ? SaResult.ok(status == 1 ? "已启用" : "已禁用") : SaResult.error("操作失败");
+        // 禁用时同步踢下线，已有会话立即失效
+        if (updated && status == 0) {
+            StpUtil.kickout(id);
+        }
+        return updated ? SaResult.ok(status == 1 ? "已启用" : "已禁用并强制下线") : SaResult.error("操作失败");
     }
 
     /**

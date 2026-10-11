@@ -38,6 +38,11 @@ public class TOrder implements Serializable {
     private Long windowId;
 
     /**
+     * 秒杀活动ID（普通订单为NULL；唯一索引 uk_seckill_user 兜底一人一单）
+     */
+    private Long seckillActivityId;
+
+    /**
      * 取餐号
      */
     private String pickupNo;

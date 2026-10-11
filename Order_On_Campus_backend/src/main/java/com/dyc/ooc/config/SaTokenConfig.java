@@ -2,7 +2,6 @@ package com.dyc.ooc.config;
 
 import cn.dev33.satoken.context.SaHolder;
 import cn.dev33.satoken.interceptor.SaInterceptor;
-import cn.dev33.satoken.router.SaRouter;
 import cn.dev33.satoken.stp.StpUtil;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -37,36 +36,46 @@ public class SaTokenConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new SaInterceptor(handle -> {
-            // ===== 1. 食堂/菜品/窗口：GET 请求游客可访问，写操作需登录 =====
-            SaRouter.match("/api/v1/canteens/**", r -> {
-                if (!isGetRequest()) StpUtil.checkLogin();
-            });
-            SaRouter.match("/api/v1/dishes/**", r -> {
-                if (!isGetRequest()) StpUtil.checkLogin();
-            });
-            SaRouter.match("/api/v1/windows/**", r -> {
-                if (!isGetRequest()) StpUtil.checkLogin();
-            });
+            // 注意：不用 SaRouter.match 的多条规则写法——Sa-Token 1.45.0 起
+            // SaRouter.match 匹配成功不再隐式 stop（旧版会），多条规则会全部穿透，
+            // 游客放行规则形同虚设（问题 18）。这里改为显式的 startsWith 路由判定，
+            // 不依赖框架的路径匹配细节。
+            String path = SaHolder.getRequest().getRequestPath();
 
-            // ===== 2. 上传接口需要登录 =====
-            SaRouter.match("/api/v1/upload/**", StpUtil::checkLogin);
+            // ===== 1. 监控和文档：一律需要登录 =====
+            if (path.startsWith("/druid/") || path.startsWith("/swagger-ui/")
+                    || path.startsWith("/v3/api-docs") || path.equals("/docs")) {
+                StpUtil.checkLogin();
+                return;
+            }
 
-            // ===== 3. 监控和文档需要登录 =====
-            SaRouter.match("/druid/**", StpUtil::checkLogin);
-            SaRouter.match("/v3/api-docs/**", StpUtil::checkLogin);
-            SaRouter.match("/swagger-ui/**", StpUtil::checkLogin);
-            SaRouter.match("/docs", StpUtil::checkLogin);
-
-            // ===== 4. 其余所有 /api/v1/** 需要登录 =====
-            SaRouter.match("/api/v1/**", StpUtil::checkLogin);
+            // ===== 2. /api/v1/**：默认需要登录 =====
+            if (path.startsWith("/api/v1/")) {
+                // 游客可读资源（GET）：食堂/菜品/窗口/秒杀列表
+                boolean guestReadableGet = isGetRequest()
+                        && (path.startsWith("/api/v1/canteens")
+                        || path.startsWith("/api/v1/dishes")
+                        || path.startsWith("/api/v1/windows")
+                        || path.startsWith("/api/v1/seckill"));
+                // 写操作与其余接口一律需要登录（管理员角色由 @SaCheckRole 控制）
+                if (!guestReadableGet) {
+                    StpUtil.checkLogin();
+                }
+            }
         }))
         .addPathPatterns("/**")
         .excludePathPatterns(
                 // 认证相关公开接口
                 "/api/v1/auth/login",
                 "/api/v1/auth/register",
+                // 管理员账号列表（登录页工号下拉）
+                "/api/v1/auth/admin-accounts",
+                // 全部账号列表（登录页/忘记密码页学号下拉）
+                "/api/v1/auth/accounts",
+                // 忘记密码
+                "/api/v1/auth/forgot-password",
                 // 前端 SPA 路由（由 Vue Router 处理鉴权）
-                "/", "/login", "/cart", "/profile",
+                "/", "/login", "/cart", "/profile", "/seckill",
                 "/orders", "/orders/**",
                 "/canteen/**",
                 "/admin", "/admin/**",

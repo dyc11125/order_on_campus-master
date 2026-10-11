@@ -9,6 +9,7 @@ export const orderApi = {
   startPrepare: (id) => request.post(`/orders/${id}/start-prepare`),
   finish: (id) => request.post(`/orders/${id}/finish`),
   pickup: (id, pickupNo) => request.post(`/orders/${id}/pickup`, { pickupNo }),
+  confirmPickup: (id, pickupNo) => request.post(`/orders/${id}/confirm-pickup`, { pickupNo }),
   remind: (id) => request.post(`/orders/${id}/remind`),
   pendingCount: () => request.get('/orders/pending-count'),
   /** 订单状态统计（不分页） */

@@ -96,6 +96,28 @@ public class TDishServiceImpl extends ServiceImpl<TDishMapper, TDish>
     }
 
     @Override
+    public Page<TDish> listAll(Integer status, String category, Integer currentPage, Integer pageSize) {
+        Page<TDish> page = new Page<>(currentPage, pageSize);
+        LambdaQueryWrapper<TDish> wrapper = new LambdaQueryWrapper<>();
+        if (status != null) {
+            wrapper.eq(TDish::getStatus, status);
+            if (status == 1) {
+                wrapper.gt(TDish::getStock, 0);
+            }
+        }
+        if (category != null && !category.isEmpty()) {
+            wrapper.eq(TDish::getCategory, category);
+        }
+        wrapper.orderByDesc(TDish::getSales);
+        Page<TDish> result = tDishMapper.selectPage(page, wrapper);
+        result.getRecords().forEach(d -> {
+            d.setCreateTime(null);
+            d.setUpdateTime(null);
+        });
+        return result;
+    }
+
+    @Override
     @Cacheable(cacheNames = "dish", key = "'stats:' + #canteenId + ':' + #windowId")
     public Map<String, Object> getDishStats(Long canteenId, Long windowId) {
         LambdaQueryWrapper<TDish> wrapper = new LambdaQueryWrapper<>();

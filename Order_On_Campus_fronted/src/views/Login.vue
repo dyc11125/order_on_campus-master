@@ -1,10 +1,11 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
-import { NButton, NInput, NIcon, NTabs, NTabPane, NCard, NText, useMessage } from 'naive-ui'
+import { NButton, NInput, NIcon, NTabs, NTabPane, NCard, NText, NSelect, useMessage } from 'naive-ui'
 import { PersonOutline, LockClosedOutline, CallOutline, MailOutline, IdCardOutline, FastFoodOutline } from '@vicons/ionicons5'
 import { registerMsgHandlers } from '@/api/request'
+import { authApi } from '@/api/auth'
 import UploadImage from '@/components/UploadImage.vue'
 
 const router = useRouter()
@@ -22,6 +23,25 @@ const loading = ref(false)
 
 // Login form
 const loginForm = ref({ userId: '', password: '' })
+
+// 已注册账号下拉（学号/工号 → 名字-角色），接口不可用时仍可手动输入
+const accountOptions = ref([])
+function roleLabel(role) {
+  return role === 'system_admin' ? '系统管理员' : role === 'canteen_admin' ? '食堂管理员' : '普通用户'
+}
+onMounted(async () => {
+  try {
+    // 学生登录页只展示普通用户账号（管理员在管理员登录页下拉）
+    const res = await authApi.accounts({ role: 'student' })
+    const list = Array.isArray(res.data) ? res.data : []
+    accountOptions.value = list.map(a => ({
+      label: `${a.userId}（${a.realName || a.username} - ${roleLabel(a.role)}）`,
+      value: a.userId,
+    }))
+  } catch {
+    accountOptions.value = []
+  }
+})
 
 // Register form
 const emptyRegisterForm = () => ({ userId: '', username: '', password: '', confirmPassword: '', realName: '', phone: '', email: '', avatar: '' })
@@ -106,11 +126,23 @@ async function doRegister() {
 
       <!-- Tabs -->
       <NTabs v-model:value="tab" type="line" animated>
+        <template #suffix>
+          <NButton text tag="a" href="/forgot-password" class="forgot-tab-link">忘记密码</NButton>
+        </template>
         <NTabPane name="login" tab="登录">
           <form @submit.prevent="doLogin" style="display:flex;flex-direction:column;gap:16px;padding-top:8px;">
-            <NInput v-model:value="loginForm.userId" placeholder="学号" size="large" round @keyup.enter="doLogin">
-              <template #prefix><NIcon :component="IdCardOutline" /></template>
-            </NInput>
+            <NSelect
+              v-model:value="loginForm.userId"
+              :options="accountOptions"
+              placeholder="学号 / 工号（可输入）"
+              size="large"
+              round
+              filterable
+              tag
+              :disabled="loading"
+            >
+              <template #arrow><NIcon :component="IdCardOutline" /></template>
+            </NSelect>
             <NInput v-model:value="loginForm.password" type="password" placeholder="密码" size="large" round @keyup.enter="doLogin">
               <template #prefix><NIcon :component="LockClosedOutline" /></template>
             </NInput>
@@ -254,6 +286,9 @@ async function doRegister() {
 .card-footer {
   text-align: center;
   padding-bottom: 4px;
+}
+.forgot-tab-link {
+  font-size: 0.85rem;
 }
 .footer-text {
   font-size: 0.85rem;

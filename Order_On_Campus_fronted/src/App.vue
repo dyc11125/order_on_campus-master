@@ -16,7 +16,7 @@ const user = useUserStore()
 const cart = useCartStore()
 const notif = useNotificationStore()
 
-const guestRoutes = ['/login', '/admin-login']
+const guestRoutes = ['/login', '/admin-login', '/forgot-password']
 const sidebarOpen = ref(false)
 
 // ===== 判断布局：学生用顶栏，管理员用侧边栏 =====

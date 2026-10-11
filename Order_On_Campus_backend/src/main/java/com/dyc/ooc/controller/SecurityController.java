@@ -17,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.ArrayList;
@@ -91,6 +92,10 @@ public class SecurityController {
         if (tUser == null){
             return SaResult.error("未注册，请先注册！");
         }
+        // 禁用账号不允许登录（踢人下线/禁用后即时生效）
+        if (tUser.getStatus() != null && tUser.getStatus() == 0){
+            return SaResult.error("账号已被禁用，请联系管理员");
+        }
         boolean checkpw = BCrypt.checkpw(password, tUser.getPassword());
         if (!checkpw){
             return SaResult.error("学号或密码错误！");
@@ -138,6 +143,79 @@ public class SecurityController {
             }
         }
         return result;
+    }
+
+    /**
+     * 已注册账号列表（登录页/忘记密码页学号下拉用，公开接口）
+     * 可按角色过滤：学生登录页只取 student，忘记密码页取全部
+     */
+    @GetMapping("/accounts")
+    @Operation(summary = "账号列表", description = "返回已注册账号（学号/工号、姓名、角色），可选按角色过滤，供登录相关页面下拉选择")
+    public SaResult accounts(@RequestParam(required = false) String role) {
+        LambdaQueryWrapper<TUser> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(role != null && !role.isEmpty(), TUser::getRole, role);
+        List<TUser> users = tUserService.list(wrapper);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (TUser u : users) {
+            Map<String, Object> m = new HashMap<>();
+            m.put("userId", u.getUserId());
+            m.put("username", u.getUsername());
+            m.put("realName", u.getRealName());
+            m.put("role", u.getRole());
+            result.add(m);
+        }
+        return SaResult.data(result);
+    }
+
+    /**
+     * 忘记密码：学号/工号 + 真实姓名验证后重置密码（公开接口）
+     */
+    @PostMapping("/forgot-password")
+    @Operation(summary = "忘记密码", description = "通过学号/工号和真实姓名验证身份后重置密码")
+    public SaResult forgotPassword(@RequestBody Map<String, String> body) {
+        String userId = body.get("userId");
+        String realName = body.get("realName");
+        String newPassword = body.get("newPassword");
+        if (userId == null || userId.isEmpty() || realName == null || realName.isEmpty()) {
+            return SaResult.error("请填写学号/工号和真实姓名");
+        }
+        if (newPassword == null || newPassword.length() < 6) {
+            return SaResult.error("新密码长度不能少于6位");
+        }
+        TUser user = tUserService.listByUserId(userId);
+        if (user == null) {
+            return SaResult.error("该学号/工号未注册");
+        }
+        if (user.getRealName() == null || !user.getRealName().trim().equals(realName.trim())) {
+            return SaResult.error("身份验证失败，真实姓名不匹配");
+        }
+        user.setPassword(BCrypt.hashpw(newPassword));
+        user.setUpdateTime(LocalDateTime.now());
+        tUserService.updateById(user);
+        log.info("用户{}通过忘记密码重置了密码", userId);
+        return SaResult.ok("密码重置成功，请使用新密码登录");
+    }
+
+    /**
+     * 管理员账号列表（管理员登录页工号下拉用，公开接口）
+     */
+    @GetMapping("/admin-accounts")
+    @Operation(summary = "管理员账号列表", description = "返回 system_admin / canteen_admin 账号，供登录页下拉选择")
+    public SaResult adminAccounts() {
+        LambdaQueryWrapper<TUser> wrapper = new LambdaQueryWrapper<>();
+        wrapper.in(TUser::getRole, "canteen_admin", "system_admin");
+        wrapper.orderByAsc(TUser::getRole).orderByAsc(TUser::getUserId);
+        List<TUser> admins = tUserService.list(wrapper);
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (TUser u : admins) {
+            Map<String, Object> m = new HashMap<>();
+            m.put("userId", u.getUserId());
+            m.put("username", u.getUsername());
+            m.put("realName", u.getRealName());
+            m.put("role", u.getRole());
+            result.add(m);
+        }
+        return SaResult.data(result);
     }
 
     /**

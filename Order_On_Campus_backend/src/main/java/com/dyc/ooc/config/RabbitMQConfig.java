@@ -32,6 +32,11 @@ public class RabbitMQConfig {
     public static final String PICKUP_QUEUE = "order.pickup.queue";
     public static final String PICKUP_ROUTING_KEY = "order.pickup";
 
+    /** 秒杀订单交换机/队列（抢购成功后异步落库，削峰） */
+    public static final String SECKILL_EXCHANGE = "seckill.exchange";
+    public static final String SECKILL_QUEUE = "seckill.order.queue";
+    public static final String SECKILL_ROUTING_KEY = "seckill.order";
+
     // ======================== 死信交换机 + 死信队列 ========================
 
     /**
@@ -100,5 +105,33 @@ public class RabbitMQConfig {
         args.put("x-dead-letter-exchange", DLX_EXCHANGE);
         args.put("x-dead-letter-routing-key", PICKUP_ROUTING_KEY);
         return QueueBuilder.durable(PICKUP_DELAY_QUEUE).withArguments(args).build();
+    }
+
+    // ======================== 秒杀订单队列（削峰） ========================
+
+    /**
+     * 秒杀交换机（Direct 类型）
+     */
+    @Bean
+    public DirectExchange seckillExchange() {
+        return new DirectExchange(SECKILL_EXCHANGE, true, false);
+    }
+
+    /**
+     * 秒杀订单队列 —— 抢购成功后消费者异步落库创建订单
+     */
+    @Bean
+    public Queue seckillOrderQueue() {
+        return QueueBuilder.durable(SECKILL_QUEUE).build();
+    }
+
+    /**
+     * 绑定：秒杀订单队列 ← 秒杀交换机
+     */
+    @Bean
+    public Binding seckillOrderBinding() {
+        return BindingBuilder.bind(seckillOrderQueue())
+                .to(seckillExchange())
+                .with(SECKILL_ROUTING_KEY);
     }
 }

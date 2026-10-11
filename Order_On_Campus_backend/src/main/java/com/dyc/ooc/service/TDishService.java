@@ -19,6 +19,11 @@ public interface TDishService extends IService<TDish> {
     Page<TDish> listByCanteen(Long canteenId, Integer status, String category, Integer currentPage, Integer pageSize);
 
     /**
+     * 全量分页查询菜品（不带窗口/食堂条件，供系统管理员的秒杀活动等跨窗口场景使用）
+     */
+    Page<TDish> listAll(Integer status, String category, Integer currentPage, Integer pageSize);
+
+    /**
      * 菜品统计（不分页）
      * @return {total, online, lowStock, soldOut}
      */

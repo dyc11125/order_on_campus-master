@@ -1,6 +1,7 @@
 package com.dyc.ooc.controller;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.util.SaResult;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -76,6 +77,17 @@ public class EvaluationController {
     }
 
     /**
+     * 8.1b 获取当前用户对指定订单的评价（订单详情页"我的评价"用，含老板回复）
+     */
+    @GetMapping("/order/{orderId}")
+    @Operation(summary = "获取订单评价", description = "查询当前用户对指定订单的最新评价，未评价返回 data 为 null")
+    public SaResult myEvaluationByOrder(@PathVariable Long orderId) {
+        Long userId = StpUtil.getLoginIdAsLong();
+        TEvaluation evaluation = tEvaluationService.getMyEvaluationByOrder(userId, orderId);
+        return SaResult.data(evaluation);
+    }
+
+    /**
      * 8.2 获取窗口评价列表
      */
     @GetMapping
@@ -113,7 +125,7 @@ public class EvaluationController {
      */
     @PostMapping("/{id}/reply")
     @Operation(summary = "回复评价", description = "食堂管理员对评价进行回复")
-    @SaCheckRole({"canteen_admin", "system_admin"})
+    @SaCheckRole(value = {"canteen_admin", "system_admin"}, mode = SaMode.OR)
     public SaResult reply(@PathVariable Long id, @RequestBody Map<String, String> body) {
         String reply = body.get("reply");
         if (reply == null || reply.trim().isEmpty()) {

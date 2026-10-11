@@ -72,7 +72,9 @@ spring:
     username: ${RABBITMQ_USER:guest}
     password: ${RABBITMQ_PASSWORD:guest}
     virtual-host: /
-
+    listener:
+      simple:
+        acknowledge-mode: manual
   # ============ 文件上传配置 ============
   servlet:
     multipart:

@@ -22,7 +22,8 @@ public class AdminInitializer{
     private TCanteenMapper tCanteenMapper;
 
     public void adminInit() {
-        TUser existing = tUserService.listByUsername("admin");
+        // 幂等判断用登录工号 user_id（业务登录键），username 可在管理页被改名，不能作为判断依据
+        TUser existing = tUserService.listByUserId("1021");
         if (existing != null) {
             log.info("管理员账号已存在，跳过初始化");
             return;
@@ -47,7 +48,8 @@ public class AdminInitializer{
     }
 
     public void canteenAdminInit() {
-        TUser admin = tUserService.listByUsername("canteen-admin");
+        // 幂等判断用登录工号 user_id（业务登录键），username 可在管理页被改名，不能作为判断依据
+        TUser admin = tUserService.listByUserId("1020");
         if (admin == null) {
             admin = new TUser();
             admin.setUserId("1020");

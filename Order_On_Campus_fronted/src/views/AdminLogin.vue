@@ -1,10 +1,11 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUserStore } from '@/store/user'
-import { NButton, NInput, NIcon, NCard, NText, NTag, useMessage } from 'naive-ui'
+import { NButton, NInput, NIcon, NCard, NText, NTag, NSelect, useMessage } from 'naive-ui'
 import { PersonOutline, LockClosedOutline, ShieldCheckmarkOutline } from '@vicons/ionicons5'
 import { registerMsgHandlers } from '@/api/request'
+import { authApi } from '@/api/auth'
 
 const router = useRouter()
 const user = useUserStore()
@@ -17,10 +18,25 @@ registerMsgHandlers({
 
 const loginForm = ref({ userId: '', password: '' })
 const loading = ref(false)
+const accountOptions = ref([])
+
+// 登录页加载管理员账号下拉选项（接口不可用时仍可手动输入工号）
+onMounted(async () => {
+  try {
+    const res = await authApi.adminAccounts()
+    const list = Array.isArray(res.data) ? res.data : []
+    accountOptions.value = list.map(a => ({
+      label: `${a.userId}（${a.realName || a.username} · ${a.role === 'system_admin' ? '系统管理员' : '食堂管理员'}）`,
+      value: a.userId,
+    }))
+  } catch {
+    accountOptions.value = []
+  }
+})
 
 async function doLogin() {
   if (!loginForm.value.userId || !loginForm.value.password) {
-    msg.warning('请输入工号和密码')
+    msg.warning('请选择工号并输入密码')
     return
   }
   loading.value = true
@@ -62,16 +78,18 @@ async function doLogin() {
       <div class="form-fields">
         <div class="field-group">
           <NText depth="3" class="field-label">工号</NText>
-          <NInput
+          <NSelect
             v-model:value="loginForm.userId"
-            placeholder="请输入工号"
+            :options="accountOptions"
+            placeholder="请选择登录账号（也可输入工号）"
             size="large"
             round
+            filterable
+            tag
             :disabled="loading"
-            @keyup.enter="doLogin"
           >
-            <template #prefix><NIcon :component="PersonOutline" /></template>
-          </NInput>
+            <template #arrow><NIcon :component="PersonOutline" /></template>
+          </NSelect>
         </div>
         <div class="field-group">
           <NText depth="3" class="field-label">密码</NText>
@@ -111,6 +129,8 @@ async function doLogin() {
         <NText depth="3" class="footer-text">
           学生用户请
           <NButton text tag="a" href="/login" class="footer-link">前往学生登录</NButton>
+          ·
+          <NButton text tag="a" href="/forgot-password" class="footer-link">忘记密码</NButton>
         </NText>
         <NTag size="tiny" round type="warning" class="admin-tag">仅限管理员登录</NTag>
       </div>

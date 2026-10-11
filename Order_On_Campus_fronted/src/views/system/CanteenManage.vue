@@ -155,12 +155,13 @@ const columns = [
   },
   {
     title: '管理员',
-    key: 'adminId',
-    width: 100,
+    key: 'adminName',
+    width: 120,
     align: 'center',
     render(row) {
-      return row.adminId ? h(NTag, { type: 'info', size: 'small', round: true }, { default: () => '已分配' })
-                        : h(NText, { depth: '3' }, { default: () => '-' })
+      return row.adminName
+        ? h(NTag, { type: 'info', size: 'small', round: true }, { default: () => row.adminName })
+        : h(NText, { depth: '3' }, { default: () => '未分配' })
     },
   },
   {

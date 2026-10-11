@@ -101,26 +101,19 @@ public class CanteensController {
     }
 
     /**
-     * 分配食堂管理员
+     * 分配食堂管理员（窗口管理员级联同步）
      */
     @PutMapping("/{id}/assign-admin")
-    @Operation(summary = "分配食堂管理员", description = "系统管理员给食堂分配管理员")
+    @Operation(summary = "分配食堂管理员", description = "系统管理员给食堂分配管理员，该食堂下所有窗口的管理员同步更新")
     @SaCheckRole("system_admin")
     public SaResult assignAdmin(@PathVariable Long id, @RequestBody java.util.Map<String, Long> body) {
         Long adminId = body.get("adminId");
         if (adminId == null) return SaResult.error("管理员ID不能为空");
-        TCanteen canteen = tCanteenService.getById(id);
-        if (canteen == null) return SaResult.error("食堂不存在");
-        // 先清除旧的（如果该管理员之前管理别的食堂）
-        com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<TCanteen> clearWrapper =
-            new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<>();
-        clearWrapper.eq(TCanteen::getAdminId, adminId).set(TCanteen::getAdminId, null);
-        tCanteenService.update(clearWrapper);
-        // 分配新的
-        canteen.setAdminId(adminId);
-        canteen.setUpdateTime(LocalDateTime.now());
-        tCanteenService.updateByIdd(canteen);
-        log.info("食堂{}分配管理员{}", id, adminId);
-        return SaResult.ok("分配成功");
+        try {
+            tCanteenService.assignAdmin(id, adminId);
+            return SaResult.ok("分配成功，窗口管理员已同步");
+        } catch (RuntimeException e) {
+            return SaResult.error(e.getMessage());
+        }
     }
 }

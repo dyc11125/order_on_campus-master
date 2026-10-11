@@ -12,6 +12,8 @@ public class OrderListVO {
     private Long orderId;
     private String orderNo;
     private String pickupNo;
+    /** 秒杀活动ID（普通订单为 null，前端据此打「秒杀」标签） */
+    private Long seckillActivityId;
     private String studentName;
     private String windowName;
     private BigDecimal totalAmount;

@@ -37,6 +37,23 @@ public interface TOrderService extends IService<TOrder> {
                                String pickupTimeSlot, String remark, String paymentMethod);
 
     /**
+     * 创建秒杀订单（MQ 消费者异步调用）
+     * <p>
+     * 复用普通下单链路（扣菜品库存、生成订单号/取餐号、发超时消息），
+     * 区别：单价用活动秒杀价覆盖、数量固定 1、订单标记 seckillActivityId。
+     * 菜品库存不足或一人一单唯一索引撞 → 抛异常（调用方负责回补 Redis）。
+     *
+     * @param activityId 秒杀活动ID
+     * @param userId 用户ID
+     * @param pickupTimeSlot 取餐时段
+     * @param remark 备注
+     * @param paymentMethod 支付方式
+     * @return 订单提交结果VO
+     */
+    OrderSubmitVO createSeckillOrder(Long activityId, Long userId, String pickupTimeSlot,
+                                     String remark, String paymentMethod);
+
+    /**
      * 获取订单列表（学生端）
      * @param userId 用户ID
      * @param status 订单状态（可选）
@@ -98,6 +115,14 @@ public interface TOrderService extends IService<TOrder> {
      * @param pickupNo 取餐号（可选验证）
      */
     void pickupOrder(Long orderId, String pickupNo);
+
+    /**
+     * 学生确认取餐（仅限本人订单）
+     * @param orderId 订单ID
+     * @param userId 当前登录用户ID（必须为订单归属人）
+     * @param pickupNo 取餐号（可选验证）
+     */
+    void confirmPickupByUser(Long orderId, Long userId, String pickupNo);
 
     /**
      * 获取订单列表（食堂管理员端 — 查整个食堂的所有窗口）

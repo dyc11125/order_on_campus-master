@@ -1,6 +1,7 @@
 package com.dyc.ooc.controller;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.util.SaResult;
 import com.dyc.ooc.domain.pojo.TOrder;
@@ -158,7 +159,7 @@ public class OrderController {
      */
     @PostMapping("/{id}/start-prepare")
     @Operation(summary = "开始制作", description = "食堂管理员接单，开始制作菜品")
-    @SaCheckRole({"canteen_admin", "system_admin"})
+    @SaCheckRole(value = {"canteen_admin", "system_admin"}, mode = SaMode.OR)
     public SaResult startPrepare(@PathVariable Long id) {
         try {
             tOrderService.startPrepare(id);
@@ -174,7 +175,7 @@ public class OrderController {
      */
     @PostMapping("/{id}/finish")
     @Operation(summary = "制作完成", description = "菜品制作完成，通知学生取餐")
-    @SaCheckRole({"canteen_admin", "system_admin"})
+    @SaCheckRole(value = {"canteen_admin", "system_admin"}, mode = SaMode.OR)
     public SaResult finish(@PathVariable Long id) {
         try {
             tOrderService.finishOrder(id);
@@ -190,7 +191,7 @@ public class OrderController {
      */
     @PostMapping("/{id}/pickup")
     @Operation(summary = "确认取餐", description = "确认学生已取餐，支持取餐号验证")
-    @SaCheckRole({"canteen_admin", "system_admin"})
+    @SaCheckRole(value = {"canteen_admin", "system_admin"}, mode = SaMode.OR)
     public SaResult pickup(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
         String pickupNo = body != null ? body.get("pickupNo") : null;
         try {
@@ -203,11 +204,28 @@ public class OrderController {
     }
 
     /**
+     * 7.8b 学生确认取餐（仅限本人订单）
+     */
+    @PostMapping("/{id}/confirm-pickup")
+    @Operation(summary = "学生确认取餐", description = "学生确认已取到本人订单的餐品，取餐号可选验证")
+    public SaResult confirmPickup(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        Long userId = StpUtil.getLoginIdAsLong();
+        String pickupNo = body != null ? body.get("pickupNo") : null;
+        try {
+            tOrderService.confirmPickupByUser(id, userId, pickupNo);
+            log.info("学生{}确认订单{}取餐", userId, id);
+            return SaResult.ok("取餐确认成功");
+        } catch (RuntimeException e) {
+            return SaResult.error(e.getMessage());
+        }
+    }
+
+    /**
      * 提醒用户取餐（管理员向学生发送 WebSocket 提醒）
      */
     @PostMapping("/{id}/remind")
     @Operation(summary = "提醒取餐", description = "食堂管理员向学生发送取餐提醒")
-    @SaCheckRole({"canteen_admin", "system_admin"})
+    @SaCheckRole(value = {"canteen_admin", "system_admin"}, mode = SaMode.OR)
     public SaResult remindPickup(@PathVariable Long id) {
         tOrderService.remindPickup(id);
         log.info("已向订单{}发送取餐提醒", id);

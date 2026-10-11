@@ -64,6 +64,16 @@ public class TEvaluationServiceImpl extends ServiceImpl<TEvaluationMapper, TEval
     }
 
     @Override
+    public TEvaluation getMyEvaluationByOrder(Long userId, Long orderId) {
+        LambdaQueryWrapper<TEvaluation> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(TEvaluation::getUserId, userId)
+                .eq(TEvaluation::getOrderId, orderId)
+                .orderByDesc(TEvaluation::getCreateTime)
+                .last("LIMIT 1");
+        return this.getOne(wrapper);
+    }
+
+    @Override
     public EvaluationPageVO getWindowEvaluations(Long windowId, int page, int size) {
         // 1. 分页查询评价
         LambdaQueryWrapper<TEvaluation> wrapper = new LambdaQueryWrapper<>();

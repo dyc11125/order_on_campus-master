@@ -5,8 +5,10 @@ import cn.dev33.satoken.stp.StpUtil;
 import cn.dev33.satoken.util.SaResult;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.dyc.ooc.domain.pojo.TCanteen;
+import com.dyc.ooc.domain.pojo.TUser;
 import com.dyc.ooc.domain.pojo.TWindow;
 import com.dyc.ooc.service.TCanteenService;
+import com.dyc.ooc.service.TUserService;
 import com.dyc.ooc.service.TWindowService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,6 +32,9 @@ public class WindowController {
 
     @Autowired
     private TCanteenService tCanteenService;
+
+    @Autowired
+    private TUserService tUserService;
 
     /**
      * 获取当前管理员管理的窗口列表
@@ -108,6 +113,19 @@ public class WindowController {
         // 按状态筛选
         if (status != null) {
             list = list.stream().filter(w -> status.equals(w.getStatus())).collect(java.util.stream.Collectors.toList());
+        }
+        // 列表展示字段：管理员姓名——窗口单独分配过管理员则显示该管理员；
+        // 否则回退显示所属食堂的管理员（食堂分配后窗口管理页自动跟随更新）
+        for (TWindow w : list) {
+            TUser admin = w.getAdminId() != null ? tUserService.getById(w.getAdminId()) : null;
+            if (admin == null && w.getCanteenId() != null) {
+                TCanteen canteen = tCanteenService.getById(w.getCanteenId());
+                if (canteen != null && canteen.getAdminId() != null) {
+                    admin = tUserService.getById(canteen.getAdminId());
+                }
+            }
+            w.setAdminName(admin != null && admin.getRealName() != null && !admin.getRealName().isEmpty()
+                    ? admin.getRealName() : admin != null ? admin.getUsername() : null);
         }
         return SaResult.data(list);
     }

@@ -4,10 +4,12 @@ const routes = [
   // Auth
   { path: '/login', name: 'Login', component: () => import('@/views/Login.vue'), meta: { guest: true } },
   { path: '/admin-login', name: 'AdminLogin', component: () => import('@/views/AdminLogin.vue'), meta: { guest: true } },
+  { path: '/forgot-password', name: 'ForgotPassword', component: () => import('@/views/ForgotPassword.vue'), meta: { guest: true } },
 
   // 公开页面（游客可浏览，无需登录）
   { path: '/', name: 'Home', component: () => import('@/views/student/CanteenList.vue'), meta: { guest: true } },
   { path: '/canteen/:id', name: 'CanteenMenu', component: () => import('@/views/student/MenuView.vue'), meta: { guest: true } },
+  { path: '/seckill', name: 'Seckill', component: () => import('@/views/student/Seckill.vue'), meta: { guest: true } },
   { path: '/profile', name: 'Profile', component: () => import('@/views/Profile.vue'), meta: { guest: true } },
 
   // Student（需登录才能下单、查看订单）
@@ -24,6 +26,7 @@ const routes = [
 
   // System Admin
   { path: '/system/canteens', name: 'SystemCanteens', component: () => import('@/views/system/CanteenManage.vue'), meta: { role: 'system_admin' } },
+  { path: '/system/seckill', name: 'SystemSeckill', component: () => import('@/views/system/SeckillManage.vue'), meta: { role: 'system_admin' } },
   { path: '/system/windows', name: 'SystemWindows', component: () => import('@/views/system/WindowManage.vue'), meta: { role: 'system_admin' } },
   { path: '/system/users', name: 'SystemUsers', component: () => import('@/views/system/UserManage.vue'), meta: { role: 'system_admin' } },
   { path: '/system/stats', name: 'SystemStats', component: () => import('@/views/system/SystemStats.vue'), meta: { role: 'system_admin' } },
@@ -63,7 +66,7 @@ router.beforeEach((to, _from, next) => {
   }
 
   // ---- 公开路径：游客可访问 ----
-  const publicPaths = ['/', '/canteen/', '/login', '/admin-login', '/profile']
+  const publicPaths = ['/', '/canteen/', '/login', '/admin-login', '/forgot-password', '/profile', '/seckill']
   const isPublic = publicPaths.some(p => {
     if (p === '/') return to.path === '/'
     return to.path === p || to.path.startsWith(p)

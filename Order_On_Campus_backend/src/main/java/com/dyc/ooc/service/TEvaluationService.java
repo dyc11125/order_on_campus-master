@@ -50,6 +50,14 @@ public interface TEvaluationService extends IService<TEvaluation> {
     Page<EvaluationVO> getMyEvaluations(Long userId, int page, int size);
 
     /**
+     * 获取当前用户对指定订单的最新评价（含老板回复）
+     * @param userId 用户ID
+     * @param orderId 订单ID
+     * @return 评价记录，未评价返回 null
+     */
+    TEvaluation getMyEvaluationByOrder(Long userId, Long orderId);
+
+    /**
      * 提交窗口评价（无需订单，窗口级别评价）
      * @param userId 用户ID
      * @param windowId 窗口ID

@@ -14,4 +14,11 @@ public interface TCanteenService extends IService<TCanteen> {
     Page<TCanteen> getCanteensStatusIsTrue(Integer status, Integer current, Integer size);
 
     boolean updateByIdd(TCanteen tCanteen);
+
+    /**
+     * 给食堂分配管理员（一个管理员只能管理一个食堂，窗口管理员级联同步）
+     * @param canteenId 食堂ID
+     * @param adminId 管理员用户ID
+     */
+    void assignAdmin(Long canteenId, Long adminId);
 }

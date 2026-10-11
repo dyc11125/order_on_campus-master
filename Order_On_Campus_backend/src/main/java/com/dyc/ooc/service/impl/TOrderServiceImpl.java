@@ -13,6 +13,7 @@ import com.dyc.ooc.mapper.*;
 import com.dyc.ooc.mq.OrderDelaySender;
 import com.dyc.ooc.service.TNotificationService;
 import com.dyc.ooc.service.TOrderService;
+import com.dyc.ooc.service.TSeckillActivityService;
 import com.dyc.ooc.websocket.WebSocketSessionManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -59,6 +60,12 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
     private TNotificationService tNotificationService;
 
     @Autowired
+    private TSeckillActivityMapper tSeckillActivityMapper;
+
+    @Autowired
+    private TSeckillActivityService tSeckillActivityService;
+
+    @Autowired
     private WebSocketSessionManager wsSessionManager;
 
     @Autowired(required = false)
@@ -68,7 +75,37 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
     @Transactional
     public OrderSubmitVO submitOrder(Long userId, Long windowId, List<Map<String, Object>> items,
                                       String pickupTimeSlot, String remark, String paymentMethod) {
-        return createOrder(userId, windowId, items, pickupTimeSlot, remark, paymentMethod, true);
+        return createOrder(userId, windowId, items, pickupTimeSlot, remark, paymentMethod, true, null, null);
+    }
+
+    /**
+     * 创建秒杀订单（MQ 消费者异步调用）
+     * <p>
+     * 复用普通下单链路，但单价用活动秒杀价覆盖、数量固定 1、订单标记秒杀活动。
+     * 抛异常场景（菜品库存不足 / 一人一单唯一索引撞）由调用方回补 Redis。
+     */
+    @Override
+    @Transactional
+    public OrderSubmitVO createSeckillOrder(Long activityId, Long userId, String pickupTimeSlot,
+                                            String remark, String paymentMethod) {
+        TSeckillActivity activity = tSeckillActivityMapper.selectById(activityId);
+        if (activity == null) {
+            throw new RuntimeException("秒杀活动不存在");
+        }
+        TDish dish = tDishMapper.selectById(activity.getDishId());
+        if (dish == null || dish.getStatus() != 1) {
+            throw new RuntimeException("活动菜品不存在或已下架");
+        }
+        List<Map<String, Object>> items = new ArrayList<>();
+        Map<String, Object> item = new HashMap<>();
+        item.put("dishId", activity.getDishId());
+        item.put("quantity", 1);
+        items.add(item);
+        OrderSubmitVO vo = createOrder(userId, dish.getWindowId(), items,
+                pickupTimeSlot, remark, paymentMethod, false, activityId, activity.getSeckillPrice());
+        // 订单创建成功 → 活动已售 +1（与订单插入同一事务）
+        tSeckillActivityMapper.incrSold(activityId);
+        return vo;
     }
 
     @Override
@@ -92,7 +129,7 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
         List<OrderSubmitVO> result = new ArrayList<>();
         for (Map.Entry<Long, List<Map<String, Object>>> entry : windowGroups.entrySet()) {
             result.add(createOrder(userId, entry.getKey(), entry.getValue(),
-                    pickupTimeSlot, remark, paymentMethod, false));
+                    pickupTimeSlot, remark, paymentMethod, false, null, null));
         }
         // 3. 批量清空购物车
         if (!windowGroups.isEmpty()) {
@@ -104,12 +141,14 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
     }
 
     /**
-     * 创建单个订单（内部复用方法）
+     * 创建单个订单（内部复用方法，普通下单与秒杀下单共用）
      * @param clearCart 是否单独清空购物车（batchSubmit统一清空，submitOrder各自清空）
+     * @param seckillActivityId 秒杀活动ID（普通订单传 null）
+     * @param seckillPrice 秒杀价（非 null 时覆盖菜品原价，普通订单传 null）
      */
     private OrderSubmitVO createOrder(Long userId, Long windowId, List<Map<String, Object>> items,
                                        String pickupTimeSlot, String remark, String paymentMethod,
-                                       boolean clearCart) {
+                                       boolean clearCart, Long seckillActivityId, BigDecimal seckillPrice) {
         BigDecimal totalAmount = BigDecimal.ZERO;
         List<TOrderDetail> orderDetails = new ArrayList<>();
 
@@ -135,13 +174,15 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
                 throw new RuntimeException("菜品[" + dish.getName() + "]库存不足，当前库存：" + currentStock);
             }
 
-            BigDecimal subtotal = dish.getPrice().multiply(BigDecimal.valueOf(quantity));
+            // 秒杀订单按活动价计价，普通订单按原价
+            BigDecimal unitPrice = seckillPrice != null ? seckillPrice : dish.getPrice();
+            BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(quantity));
             totalAmount = totalAmount.add(subtotal);
             TOrderDetail detail = new TOrderDetail();
             detail.setDishId(dishId);
             detail.setDishName(dish.getName());
             detail.setDishImage(dish.getImage());
-            detail.setDishPrice(dish.getPrice());
+            detail.setDishPrice(unitPrice);
             detail.setQuantity(quantity);
             detail.setSubtotal(subtotal);
             orderDetails.add(detail);
@@ -154,6 +195,7 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
         order.setOrderNo(orderNo);
         order.setUserId(userId);
         order.setWindowId(windowId);
+        order.setSeckillActivityId(seckillActivityId);
         order.setPickupNo(pickupNo);
         order.setPickupTimeSlot(pickupTimeSlot);
         order.setStatus(0);
@@ -326,6 +368,10 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
         }
         // 恢复库存
         restoreStock(orderId);
+        // 秒杀订单取消 → 回补 Redis 库存 + 释放一人一单占位 + DB 已售 -1（取消专用回补）
+        if (order.getSeckillActivityId() != null) {
+            tSeckillActivityService.compensateOnCancel(order.getSeckillActivityId(), order.getUserId());
+        }
 
         order.setStatus(4);
         order.setCancelTime(new Date());
@@ -493,6 +539,15 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
     }
 
     @Override
+    @Transactional
+    public void confirmPickupByUser(Long orderId, Long userId, String pickupNo) {
+        // 归属校验：学生只能确认本人订单，防止越权操作他人订单
+        validateOrderOwnership(orderId, userId);
+        // 状态与取餐号校验复用管理员确认取餐逻辑
+        pickupOrder(orderId, pickupNo);
+    }
+
+    @Override
     public Page<OrderListVO> listByCanteen(Long canteenId, Integer status, String timeSlot,
                                             Boolean accepted, int page, int size) {
         // 先查该食堂的所有窗口
@@ -601,6 +656,7 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
             vo.setOrderId(o.getId());
             vo.setOrderNo(o.getOrderNo());
             vo.setPickupNo(o.getPickupNo());
+            vo.setSeckillActivityId(o.getSeckillActivityId());
             vo.setStudentName(userNameMap.getOrDefault(o.getUserId(), "未知"));
             vo.setWindowName(windowNameMap.getOrDefault(o.getWindowId(), "未知窗口"));
             vo.setTotalAmount(o.getTotalAmount());

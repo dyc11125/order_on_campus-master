@@ -145,7 +145,17 @@ const columns = [
       return h(NTag, { size: 'small', round: true }, { default: () => c?.name || '未知' })
     },
   },
-  { title: '管理员', key: 'adminName', ellipsis: { tooltip: true } },
+  {
+    title: '管理员',
+    key: 'adminName',
+    width: 120,
+    align: 'center',
+    render(row) {
+      return row.adminName
+        ? h(NTag, { type: 'info', size: 'small', round: true }, { default: () => row.adminName })
+        : h(NText, { depth: '3' }, { default: () => '未分配' })
+    },
+  },
   {
     title: '状态',
     key: 'status',

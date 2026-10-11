@@ -1,7 +1,10 @@
 package com.dyc.ooc.service;
 
+import com.dyc.ooc.domain.vo.DailyRevenueVO;
 import com.dyc.ooc.domain.vo.OverviewStatsVO;
 import com.dyc.ooc.domain.vo.WindowStatsVO;
+
+import java.util.List;
 
 /**
  * 数据统计服务接口
@@ -21,4 +24,12 @@ public interface StatsService {
      * @return 全局统计VO
      */
     OverviewStatsVO getOverviewStats();
+
+    /**
+     * 获取指定月份的每日营业额（系统管理员）
+     * @param year 年份
+     * @param month 月份 1-12
+     * @return 该月每天营业额（未产生营业额的日期补 0）
+     */
+    List<DailyRevenueVO> getDailyRevenue(int year, int month);
 }

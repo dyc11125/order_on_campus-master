@@ -1,6 +1,7 @@
 package com.dyc.ooc.controller;
 
 import cn.dev33.satoken.annotation.SaCheckRole;
+import cn.dev33.satoken.annotation.SaMode;
 import cn.dev33.satoken.util.SaResult;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -46,7 +47,8 @@ public class DishesController {
             // 单窗口查询（学生端传 status=1 只看上架且有库存的；管理员不传 status 看全部）
             result = dishService.listById(windowId, status, currentPage, pageSize);
         } else {
-            return SaResult.error("请提供 windowId 或 canteenId");
+            // 全量查询（系统管理员的跨窗口场景，如秒杀活动选菜品）
+            result = dishService.listAll(status, category, currentPage, pageSize);
         }
         return SaResult.data(result);
     }
@@ -69,7 +71,7 @@ public class DishesController {
      */
     @PostMapping
     @Operation(summary = "新增菜品", description = "窗口管理员添加新菜品")
-    @SaCheckRole({"system_admin", "canteen_admin"})
+    @SaCheckRole(value = {"system_admin", "canteen_admin"}, mode = SaMode.OR)
     public SaResult addDish(@RequestBody TDish tDish) {
         log.info("新增菜品: {}", tDish);
         int result = dishService.addDish(tDish);
@@ -84,7 +86,7 @@ public class DishesController {
      */
     @PutMapping("/{id}")
     @Operation(summary = "更新菜品")
-    @SaCheckRole({"system_admin", "canteen_admin"})
+    @SaCheckRole(value = {"system_admin", "canteen_admin"}, mode = SaMode.OR)
     public SaResult updateDish(@PathVariable("id") Long id, @RequestBody TDish tDish) {
         log.info("更新菜品: id={}, {}", id, tDish);
 
@@ -122,7 +124,7 @@ public class DishesController {
      */
     @DeleteMapping("/{id}")
     @Operation(summary = "删除菜品")
-    @SaCheckRole({"system_admin", "canteen_admin"})
+    @SaCheckRole(value = {"system_admin", "canteen_admin"}, mode = SaMode.OR)
     public SaResult deleteDish(@PathVariable("id") Long id) {
         log.info("删除菜品{}", id);
         boolean removeById = dishService.removeById(id);
@@ -130,7 +132,7 @@ public class DishesController {
     }
 
     @PatchMapping("/{id}/stock")
-    @SaCheckRole({"system_admin", "canteen_admin"})
+    @SaCheckRole(value = {"system_admin", "canteen_admin"}, mode = SaMode.OR)
     public SaResult updateStockCount(@PathVariable("id") Long id, @RequestParam Integer stockCount) {
         log.info("更新库存数量");
         LambdaUpdateWrapper<TDish> updateWrapper = new LambdaUpdateWrapper<>();

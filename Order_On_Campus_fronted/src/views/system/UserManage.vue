@@ -73,8 +73,30 @@ function removeUser() {
   msg.info('功能开发中')
 }
 
-function toggleUserStatus() {
-  msg.info('功能开发中')
+async function toggleUserStatus() {
+  const u = selected.value
+  if (!u) return
+  const newStatus = u.status === 1 ? 0 : 1
+  try {
+    await authApi.updateStatus(u.id, newStatus)
+    u.status = newStatus
+    msg.success(newStatus === 1 ? '已启用账号' : '已禁用账号并强制下线')
+    await fetchUsers(roleFilter.value)
+  } catch (e) {
+    msg.error(e.message)
+  }
+}
+
+/** 踢人下线：强制退出登录并禁用账号（会话在 Redis，即时全局生效且无法重新登录） */
+async function kickUser(row) {
+  try {
+    await authApi.kickout(row.id)
+    row.status = 0
+    if (selected.value && selected.value.id === row.id) selected.value.status = 0
+    msg.success(`已强制「${row.realName || row.username}」下线并禁用账号`)
+  } catch (e) {
+    msg.error(e.message)
+  }
 }
 
 async function saveUser() {
@@ -132,6 +154,24 @@ const columns = computed(() => {
     { title: '状态', key: 'status', width: 90, align: 'center',
       render(row) {
         return h(NTag, { type: row.status === 1 ? 'success' : 'error', size: 'small', round: true }, { default: () => row.status === 1 ? '正常' : '禁用' })
+      },
+    },
+    { title: '操作', key: 'actions', width: 110, align: 'center',
+      render(row) {
+        // 已被踢（禁用）的账号显示置灰"已踢"，重新启用后恢复可踢
+        if (row.status === 0) {
+          return h(NButton, {
+            size: 'small', round: true, disabled: true,
+            onClick: (e) => e.stopPropagation(),
+          }, { default: () => '已踢' })
+        }
+        return h(NPopconfirm, { onPositiveClick: () => kickUser(row) }, {
+          trigger: () => h(NButton, {
+            size: 'small', round: true, type: 'warning', tertiary: true,
+            onClick: (e) => e.stopPropagation(),
+          }, { default: () => '踢下线' }),
+          default: () => `确定强制「${row.realName || row.username}」下线？其所有登录会话将立即失效且无法再登录`,
+        })
       },
     },
   )
@@ -260,6 +300,13 @@ onMounted(() => fetchUsers(roleFilter.value))
             <NButton size="small" round @click="toggleUserStatus">
               {{ selected.status === 1 ? '禁用账号' : '启用账号' }}
             </NButton>
+            <NButton v-if="selected.status === 0" size="small" round disabled>已踢</NButton>
+            <NPopconfirm v-else @positive-click="kickUser(selected)">
+              <template #trigger>
+                <NButton size="small" round type="warning" tertiary>踢下线</NButton>
+              </template>
+              确定强制「{{ selected.realName }}」下线？其所有登录会话将立即失效且无法再登录
+            </NPopconfirm>
           </div>
         </div>
 

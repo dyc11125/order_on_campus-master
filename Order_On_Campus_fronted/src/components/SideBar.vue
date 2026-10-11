@@ -6,7 +6,8 @@ import { NButton, NBadge, NIcon, NTag, NText, NPopconfirm } from 'naive-ui'
 import {
   HomeOutline, CartOutline, FastFoodOutline, BarChartOutline,
   NotificationsOutline, LogOutOutline, SunnyOutline, MoonOutline,
-  StorefrontOutline, GridOutline, PeopleOutline, SettingsOutline
+  StorefrontOutline, GridOutline, PeopleOutline, SettingsOutline,
+  FlashOutline
 } from '@vicons/ionicons5'
 
 const router = useRouter()
@@ -22,6 +23,7 @@ const props = defineProps({
 
 const studentMenu = [
   { label: '食堂浏览', key: '/', icon: HomeOutline },
+  { label: '秒杀专场', key: '/seckill', icon: FlashOutline },
   { label: '购物车', key: '/cart', icon: CartOutline, badge: () => cart.itemCount },
   { label: '我的订单', key: '/orders', icon: FastFoodOutline },
 ]
@@ -35,6 +37,7 @@ const adminMenu = [
 const systemMenu = [
   { label: '食堂管理', key: '/system/canteens', icon: StorefrontOutline },
   { label: '窗口管理', key: '/system/windows', icon: GridOutline },
+  { label: '秒杀管理', key: '/system/seckill', icon: FlashOutline },
   { label: '用户管理', key: '/system/users', icon: PeopleOutline },
   { label: '全局统计', key: '/system/stats', icon: BarChartOutline },
 ]
