@@ -197,11 +197,13 @@ CREATE TABLE `t_order`  (
   `order_no` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '订单编号',
   `user_id` bigint NOT NULL COMMENT '用户ID',
   `window_id` bigint NOT NULL COMMENT '窗口ID',
+  `seckill_activity_id` bigint NULL DEFAULT NULL COMMENT '秒杀活动ID（普通订单为NULL）',
   `pickup_no` varchar(10) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '取餐号',
   `pickup_time_slot` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '取餐时间段',
   `status` tinyint NOT NULL COMMENT '状态: 0-待支付 1-待制作 2-制作完成 3-已取餐 4-已取消',
   `total_amount` decimal(10, 2) NOT NULL COMMENT '订单总金额',
-  `payment_method` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '支付方式: alipay/wechat',
+  `payment_method` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '支付方式: alipay（历史存量行含改造前的 wechat/NULL，白名单只约束新增）',
+  `alipay_trade_no` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '支付宝交易号 trade_no（对账/退款的依据；未支付成功时为 NULL）',
   `remark` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '备注',
   `create_time` datetime NULL DEFAULT CURRENT_TIMESTAMP COMMENT '下单时间',
   `pay_time` datetime NULL DEFAULT NULL COMMENT '支付时间',
@@ -211,8 +213,15 @@ CREATE TABLE `t_order`  (
   `pickup_time` datetime NULL DEFAULT NULL COMMENT '取餐时间',
   `cancel_time` datetime NULL DEFAULT NULL COMMENT '取消时间',
   `cancel_reason` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL COMMENT '取消原因',
+  -- 虚拟生成列：秒杀「一人一单」的槽位。非秒杀单或已取消(status=4)时为 NULL，
+  -- 而 NULL 不参与唯一约束，所以秒杀单取消后用户可以重新抢——见 migrate_seckill_rebuy.sql
+  `seckill_active` tinyint GENERATED ALWAYS AS (IF(`seckill_activity_id` IS NOT NULL AND `status` <> 4, 1, NULL)) VIRTUAL COMMENT '一人一单槽位：1=占用中(非取消的秒杀单)；NULL=已取消，不参与唯一约束',
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `order_no`(`order_no` ASC) USING BTREE,
+  -- 一人一单的 DB 兜底：三列组合而非两列，否则用户取消秒杀单后再抢会被自己挡住
+  UNIQUE INDEX `uk_seckill_user`(`seckill_activity_id` ASC, `user_id` ASC, `seckill_active` ASC) USING BTREE,
+  -- 三层幂等的第二层：一笔支付宝交易只能落到一条订单上
+  UNIQUE INDEX `uk_alipay_trade_no`(`alipay_trade_no` ASC) USING BTREE,
   INDEX `idx_user_id`(`user_id` ASC) USING BTREE,
   INDEX `idx_window_id`(`window_id` ASC) USING BTREE,
   INDEX `idx_status`(`status` ASC) USING BTREE,
@@ -225,32 +234,38 @@ CREATE TABLE `t_order`  (
 -- ----------------------------
 -- Records of t_order
 -- ----------------------------
-INSERT INTO `t_order` VALUES (1, '202506150001', 3, 1, 'A001', '11:30-12:00', 3, 33.00, 'alipay', '少放辣', '2025-06-15 11:00:00', '2025-06-15 11:00:00', NULL, '2025-06-15 11:02:00', '2025-06-15 11:20:00', '2025-06-15 11:35:00', NULL, NULL);
-INSERT INTO `t_order` VALUES (2, '202506150002', 3, 2, 'B001', '12:00-12:30', 3, 46.00, 'wechat', '米饭多加一份', '2025-06-15 11:45:00', '2025-06-15 11:45:00', NULL, '2025-06-15 11:50:00', '2025-06-15 12:15:00', '2025-06-15 12:25:00', NULL, NULL);
-INSERT INTO `t_order` VALUES (3, '202506160001', 3, 5, 'E001', '12:00-12:30', 2, 20.00, 'alipay', NULL, '2025-06-16 11:30:00', '2025-06-16 11:30:00', NULL, '2025-06-16 11:35:00', '2025-06-16 12:00:00', NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (4, '202506160002', 3, 6, 'F001', '17:30-18:00', 1, 21.00, 'alipay', '煎饼果子加辣', '2025-06-16 17:00:00', '2025-06-16 17:00:00', NULL, NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (5, '202506150003', 4, 3, 'C001', '12:00-12:30', 3, 27.00, 'wechat', '面煮软一点', '2025-06-15 12:00:00', '2025-06-15 12:00:00', NULL, '2025-06-15 12:03:00', '2025-06-15 12:20:00', '2025-06-15 12:35:00', NULL, NULL);
-INSERT INTO `t_order` VALUES (6, '202506160003', 4, 5, 'E002', '14:00-14:30', 3, 22.00, 'alipay', '少糖', '2025-06-16 13:30:00', '2025-06-16 13:30:00', NULL, '2025-06-16 13:32:00', '2025-06-16 13:45:00', '2025-06-16 14:00:00', NULL, NULL);
-INSERT INTO `t_order` VALUES (7, '202506160004', 5, 6, 'F002', '12:00-12:30', 1, 14.00, 'wechat', NULL, '2025-06-16 11:50:00', '2025-06-16 11:50:00', NULL, '2025-06-16 11:55:00', NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (8, '202506170001', 6, 4, 'D001', '11:30-12:00', 0, 27.00, NULL, '不要香菜', '2025-06-17 10:45:00', NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (9, '202506170002', 6, 1, 'A002', '12:00-12:30', 4, 25.00, 'alipay', NULL, '2025-06-17 09:00:00', '2025-06-17 09:00:00', NULL, NULL, NULL, NULL, '2025-06-17 09:15:00', '换窗口购买');
-INSERT INTO `t_order` VALUES (10, '202506170003', 3, 1, 'A003', '11:30-12:00', 1, 33.00, 'wechat', '多放豆芽', '2025-06-17 10:30:00', '2025-06-17 10:30:00', NULL, NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (11, '202506150010', 1, 1, 'A010', '11:30-12:00', 3, 33.00, 'alipay', '多放辣', '2025-06-15 11:10:00', '2025-06-15 11:10:00', NULL, '2025-06-15 11:12:00', '2025-06-15 11:30:00', '2025-06-15 11:40:00', NULL, NULL);
-INSERT INTO `t_order` VALUES (12, '202506160010', 1, 2, 'B010', '12:00-12:30', 3, 34.00, 'wechat', NULL, '2025-06-16 11:30:00', '2025-06-16 11:30:00', NULL, '2025-06-16 11:35:00', '2025-06-16 12:00:00', '2025-06-16 12:15:00', NULL, NULL);
-INSERT INTO `t_order` VALUES (13, '202506170010', 1, 5, 'E010', '14:00-14:30', 2, 20.00, 'alipay', '少糖', '2025-06-17 13:30:00', '2025-06-17 13:30:00', NULL, '2025-06-17 13:32:00', '2025-06-17 13:50:00', NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (14, '202506170011', 1, 6, 'F010', '17:30-18:00', 1, 21.00, 'alipay', '多要番茄酱', '2025-06-17 16:00:00', '2025-06-17 16:00:00', NULL, NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (15, '202506170012', 1, 1, 'A011', '12:00-12:30', 4, 18.00, NULL, '不要豆芽', '2025-06-17 14:50:00', NULL, NULL, NULL, NULL, NULL, '2026-06-18 09:28:52', '用户取消');
-INSERT INTO `t_order` VALUES (16, '202606180001', 1, 5, 'E001', '11:30-12:00', 1, 30.00, 'wechat', '', '2026-06-18 09:30:59', '2026-06-18 09:30:59', NULL, NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (17, '202606180002', 1, 5, 'E002', '11:30-12:00', 1, 22.00, 'alipay', '', '2026-06-18 11:09:09', '2026-06-18 11:09:09', NULL, NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (18, '202606180003', 1, 1, 'A001', '11:30-12:00', 3, 25.00, 'alipay', '', '2026-06-18 12:29:59', '2026-06-18 12:29:59', NULL, '2026-06-18 12:30:19', '2026-06-18 12:30:21', '2026-06-18 12:31:28', NULL, NULL);
-INSERT INTO `t_order` VALUES (19, '202606190001', 1, 3, 'C001', '11:30-12:00', 1, 80.00, 'alipay', '', '2026-06-19 21:31:23', '2026-06-19 21:31:40', NULL, NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (20, '202606190002', 1, 4, 'D001', '11:30-12:00', 1, 15.00, 'alipay', '', '2026-06-19 21:31:47', '2026-06-19 21:31:49', NULL, NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (21, '202606190003', 1, 1, 'A001', '11:30-12:00', 0, 976.00, 'alipay', '', '2026-06-19 21:40:53', NULL, '2026-06-20 21:40:53', NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (22, '202606190004', 1, 2, 'B001', '11:30-12:00', 0, 46.00, 'alipay', '', '2026-06-19 21:49:17', NULL, '2026-06-20 21:49:17', NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (23, '202606190005', 1, 1, 'A002', '11:30-12:00', 0, 15.00, 'alipay', '', '2026-06-19 21:57:52', NULL, '2026-06-20 21:57:52', NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (24, '202606190006', 1, 1, 'A003', '11:30-12:00', 0, 15.00, 'alipay', '', '2026-06-19 22:03:01', NULL, '2026-06-20 22:03:01', NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (25, '202606190007', 1, 1, 'A004', '11:30-12:00', 0, 10.00, 'alipay', '', '2026-06-19 22:05:57', NULL, '2026-06-20 22:05:57', NULL, NULL, NULL, NULL, NULL);
-INSERT INTO `t_order` VALUES (26, '202606190008', 11, 3, 'C002', '11:30-12:00', 1, 27.00, 'alipay', '', '2026-06-19 22:07:43', '2026-06-19 22:07:43', NULL, NULL, NULL, NULL, NULL, NULL);
+-- 注意：这里必须写显式列名，不能用 INSERT INTO `t_order` VALUES (...)。
+-- 两个原因：
+--   1. t_order 有 seckill_activity_id / alipay_trade_no 这些后补的列，且位置不在末尾，
+--      省略列名的话值会「按位置错位」写进错误的列（不报错，最难查的那种脏数据）；
+--   2. seckill_active 是虚拟生成列，不允许显式赋值，
+--      省略列名的写法会因为「值的个数对不上」直接报错。
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (1, '202506150001', 3, 1, 'A001', '11:30-12:00', 3, 33.00, 'alipay', '少放辣', '2025-06-15 11:00:00', '2025-06-15 11:00:00', NULL, '2025-06-15 11:02:00', '2025-06-15 11:20:00', '2025-06-15 11:35:00', NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (2, '202506150002', 3, 2, 'B001', '12:00-12:30', 3, 46.00, 'wechat', '米饭多加一份', '2025-06-15 11:45:00', '2025-06-15 11:45:00', NULL, '2025-06-15 11:50:00', '2025-06-15 12:15:00', '2025-06-15 12:25:00', NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (3, '202506160001', 3, 5, 'E001', '12:00-12:30', 2, 20.00, 'alipay', NULL, '2025-06-16 11:30:00', '2025-06-16 11:30:00', NULL, '2025-06-16 11:35:00', '2025-06-16 12:00:00', NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (4, '202506160002', 3, 6, 'F001', '17:30-18:00', 1, 21.00, 'alipay', '煎饼果子加辣', '2025-06-16 17:00:00', '2025-06-16 17:00:00', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (5, '202506150003', 4, 3, 'C001', '12:00-12:30', 3, 27.00, 'wechat', '面煮软一点', '2025-06-15 12:00:00', '2025-06-15 12:00:00', NULL, '2025-06-15 12:03:00', '2025-06-15 12:20:00', '2025-06-15 12:35:00', NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (6, '202506160003', 4, 5, 'E002', '14:00-14:30', 3, 22.00, 'alipay', '少糖', '2025-06-16 13:30:00', '2025-06-16 13:30:00', NULL, '2025-06-16 13:32:00', '2025-06-16 13:45:00', '2025-06-16 14:00:00', NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (7, '202506160004', 5, 6, 'F002', '12:00-12:30', 1, 14.00, 'wechat', NULL, '2025-06-16 11:50:00', '2025-06-16 11:50:00', NULL, '2025-06-16 11:55:00', NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (8, '202506170001', 6, 4, 'D001', '11:30-12:00', 0, 27.00, NULL, '不要香菜', '2025-06-17 10:45:00', NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (9, '202506170002', 6, 1, 'A002', '12:00-12:30', 4, 25.00, 'alipay', NULL, '2025-06-17 09:00:00', '2025-06-17 09:00:00', NULL, NULL, NULL, NULL, '2025-06-17 09:15:00', '换窗口购买');
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (10, '202506170003', 3, 1, 'A003', '11:30-12:00', 1, 33.00, 'wechat', '多放豆芽', '2025-06-17 10:30:00', '2025-06-17 10:30:00', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (11, '202506150010', 1, 1, 'A010', '11:30-12:00', 3, 33.00, 'alipay', '多放辣', '2025-06-15 11:10:00', '2025-06-15 11:10:00', NULL, '2025-06-15 11:12:00', '2025-06-15 11:30:00', '2025-06-15 11:40:00', NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (12, '202506160010', 1, 2, 'B010', '12:00-12:30', 3, 34.00, 'wechat', NULL, '2025-06-16 11:30:00', '2025-06-16 11:30:00', NULL, '2025-06-16 11:35:00', '2025-06-16 12:00:00', '2025-06-16 12:15:00', NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (13, '202506170010', 1, 5, 'E010', '14:00-14:30', 2, 20.00, 'alipay', '少糖', '2025-06-17 13:30:00', '2025-06-17 13:30:00', NULL, '2025-06-17 13:32:00', '2025-06-17 13:50:00', NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (14, '202506170011', 1, 6, 'F010', '17:30-18:00', 1, 21.00, 'alipay', '多要番茄酱', '2025-06-17 16:00:00', '2025-06-17 16:00:00', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (15, '202506170012', 1, 1, 'A011', '12:00-12:30', 4, 18.00, NULL, '不要豆芽', '2025-06-17 14:50:00', NULL, NULL, NULL, NULL, NULL, '2026-06-18 09:28:52', '用户取消');
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (16, '202606180001', 1, 5, 'E001', '11:30-12:00', 1, 30.00, 'wechat', '', '2026-06-18 09:30:59', '2026-06-18 09:30:59', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (17, '202606180002', 1, 5, 'E002', '11:30-12:00', 1, 22.00, 'alipay', '', '2026-06-18 11:09:09', '2026-06-18 11:09:09', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (18, '202606180003', 1, 1, 'A001', '11:30-12:00', 3, 25.00, 'alipay', '', '2026-06-18 12:29:59', '2026-06-18 12:29:59', NULL, '2026-06-18 12:30:19', '2026-06-18 12:30:21', '2026-06-18 12:31:28', NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (19, '202606190001', 1, 3, 'C001', '11:30-12:00', 1, 80.00, 'alipay', '', '2026-06-19 21:31:23', '2026-06-19 21:31:40', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (20, '202606190002', 1, 4, 'D001', '11:30-12:00', 1, 15.00, 'alipay', '', '2026-06-19 21:31:47', '2026-06-19 21:31:49', NULL, NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (21, '202606190003', 1, 1, 'A001', '11:30-12:00', 0, 976.00, 'alipay', '', '2026-06-19 21:40:53', NULL, '2026-06-20 21:40:53', NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (22, '202606190004', 1, 2, 'B001', '11:30-12:00', 0, 46.00, 'alipay', '', '2026-06-19 21:49:17', NULL, '2026-06-20 21:49:17', NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (23, '202606190005', 1, 1, 'A002', '11:30-12:00', 0, 15.00, 'alipay', '', '2026-06-19 21:57:52', NULL, '2026-06-20 21:57:52', NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (24, '202606190006', 1, 1, 'A003', '11:30-12:00', 0, 15.00, 'alipay', '', '2026-06-19 22:03:01', NULL, '2026-06-20 22:03:01', NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (25, '202606190007', 1, 1, 'A004', '11:30-12:00', 0, 10.00, 'alipay', '', '2026-06-19 22:05:57', NULL, '2026-06-20 22:05:57', NULL, NULL, NULL, NULL, NULL);
+INSERT INTO `t_order` (`id`, `order_no`, `user_id`, `window_id`, `pickup_no`, `pickup_time_slot`, `status`, `total_amount`, `payment_method`, `remark`, `create_time`, `pay_time`, `pay_expire_time`, `accept_time`, `finish_time`, `pickup_time`, `cancel_time`, `cancel_reason`) VALUES (26, '202606190008', 11, 3, 'C002', '11:30-12:00', 1, 27.00, 'alipay', '', '2026-06-19 22:07:43', '2026-06-19 22:07:43', NULL, NULL, NULL, NULL, NULL, NULL);
 
 -- ----------------------------
 -- Table structure for t_order_detail
@@ -333,6 +348,32 @@ INSERT INTO `t_order_detail` VALUES (55, 26, 10, '刀削面（油泼）', 'https
 INSERT INTO `t_order_detail` VALUES (56, 26, 9, '兰州牛肉拉面', 'https://picsum.photos/seed/d9/400/300', 14.00, 1, 14.00);
 
 -- ----------------------------
+-- Table structure for t_seckill_activity
+-- ----------------------------
+-- ⚠️ 本表原属阶段 3 的增量脚本 migrate_seckill.sql，曾长时间**只存在于线上库、
+--    不在本全量脚本里**——照本脚本建新库会少一张表，秒杀模块直接报"表不存在"。
+--    2026-07-30 阶段 5 收尾时补入（与 t_order 缺列是同一类漂移）。
+DROP TABLE IF EXISTS `t_seckill_activity`;
+CREATE TABLE `t_seckill_activity`  (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '活动ID',
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL COMMENT '活动名称',
+  `dish_id` bigint NOT NULL COMMENT '关联菜品ID（套餐菜品）',
+  `seckill_price` decimal(10, 2) NOT NULL COMMENT '秒杀价',
+  `seckill_stock` int NOT NULL COMMENT '秒杀库存（活动配额）',
+  `sold` int NOT NULL DEFAULT 0 COMMENT '已抢数量（成功创建订单数）',
+  `start_time` datetime NOT NULL COMMENT '开抢时间',
+  `end_time` datetime NOT NULL COMMENT '结束时间',
+  `status` tinyint NULL DEFAULT 1 COMMENT '状态 1-启用 0-停用',
+  `create_time` datetime NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `update_time` datetime NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_dish_id`(`dish_id` ASC) USING BTREE,
+  INDEX `idx_time`(`start_time` ASC, `end_time` ASC) USING BTREE,
+  INDEX `idx_status`(`status` ASC) USING BTREE,
+  CONSTRAINT `t_seckill_activity_ibfk_1` FOREIGN KEY (`dish_id`) REFERENCES `t_dish` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE = InnoDB AUTO_INCREMENT = 1 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '秒杀活动表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
 -- Table structure for t_user
 -- ----------------------------
 DROP TABLE IF EXISTS `t_user`;
@@ -358,14 +399,16 @@ CREATE TABLE `t_user`  (
 -- ----------------------------
 -- Records of t_user
 -- ----------------------------
-INSERT INTO `t_user` VALUES (1, '123456', '123456', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '123456', '123456', '', 'student', '', 1, '2026-06-17 14:39:43', '2026-06-17 14:39:43');
-INSERT INTO `t_user` VALUES (2, '000000', '系统管理员', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '系统管理员', '13800000000', 'admin@campus.cn', 'system_admin', NULL, 1, '2025-08-01 08:00:00', '2026-06-17 14:45:12');
+-- 演示账号口令约定：学生 = 123456，食堂管理员 / 系统管理员 = admin123。
+-- （bcrypt 每次加盐结果都不同，所以下面两批 hash 长得不一样是正常的，不代表口令不同。）
+-- 管理员账号 1020 / 1021 不在这里——它们由后端 AdminInitializer 在首次启动时创建。
+INSERT INTO `t_user` VALUES (1, '2024000', '测试同学', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '测试同学', '13800000001', '', 'student', '', 1, '2026-06-17 14:39:43', '2026-06-17 14:39:43');
 INSERT INTO `t_user` VALUES (3, '2024001', '张三', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '张三', '13811111111', 'zhangsan@edu.cn', 'student', NULL, 1, '2025-09-01 08:30:00', '2026-06-17 14:45:12');
 INSERT INTO `t_user` VALUES (4, '2024002', '李四', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '李四', '13822222222', 'lisi@edu.cn', 'student', NULL, 1, '2025-09-02 09:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_user` VALUES (5, '2024003', '王五', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '王五', '13833333333', 'wangwu@edu.cn', 'student', NULL, 1, '2025-09-03 10:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_user` VALUES (6, '2024004', '赵六', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '赵六', '13844444444', 'zhaoliu@edu.cn', 'student', NULL, 1, '2025-09-04 11:00:00', '2026-06-17 14:45:12');
-INSERT INTO `t_user` VALUES (7, 'A00001', '赵师傅', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '赵师傅', '13855555555', 'zhaoshifu@campus.cn', 'canteen_admin', NULL, 1, '2025-08-15 08:00:00', '2026-06-19 20:55:05');
-INSERT INTO `t_user` VALUES (8, 'A00002', '钱师傅', '$2a$10$TGnqRhspIHCw3CK0xJlote.uyWuW4FrSZpesuLVszlhQ/ilBprndW', '钱师傅', '13866666666', 'qianshifu@campus.cn', 'canteen_admin', NULL, 1, '2025-08-15 08:00:00', '2026-06-19 21:38:50');
+INSERT INTO `t_user` VALUES (7, 'A00001', '赵师傅', '$2a$10$xKUFYi/k1vDrg0ubAGpqtuBCVaYo7OGWXo56lquycZFFW4HDX4HOO', '赵师傅', '13855555555', 'zhaoshifu@campus.cn', 'canteen_admin', NULL, 1, '2025-08-15 08:00:00', '2026-06-19 20:55:05');
+INSERT INTO `t_user` VALUES (8, 'A00002', '钱师傅', '$2a$10$xKUFYi/k1vDrg0ubAGpqtuBCVaYo7OGWXo56lquycZFFW4HDX4HOO', '钱师傅', '13866666666', 'qianshifu@campus.cn', 'canteen_admin', NULL, 1, '2025-08-15 08:00:00', '2026-06-19 21:38:50');
 
 -- ----------------------------
 -- Table structure for t_window
@@ -398,5 +441,14 @@ INSERT INTO `t_window` VALUES (3, 2, '3号窗口·兰州拉面', '牛肉拉面�
 INSERT INTO `t_window` VALUES (4, 2, '4号窗口·砂锅居', '砂锅豆腐、砂锅丸子、砂锅鸡', NULL, 'https://picsum.photos/seed/w4/400/300', 1, 2, '2025-08-15 08:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_window` VALUES (5, 3, '5号窗口·快乐饮品', '奶茶、果茶、咖啡、冰沙', NULL, 'https://picsum.photos/seed/w5/400/300', 1, 1, '2025-08-20 08:00:00', '2026-06-17 14:45:12');
 INSERT INTO `t_window` VALUES (6, 3, '6号窗口·风味小吃', '炸鸡、烤串、煎饼果子、手抓饼', NULL, 'https://picsum.photos/seed/w6/400/300', 1, 2, '2025-08-20 08:00:00', '2026-06-17 14:45:12');
+
+-- ----------------------------
+-- 演示秒杀活动（与 migrate_seckill.sql 第 4 节一致）
+--   用 NOW() 相对时间：导入即开抢，12 小时后结束——保证新库建好就能演示秒杀
+-- ----------------------------
+INSERT INTO `t_seckill_activity` (`name`, `dish_id`, `seckill_price`, `seckill_stock`, `sold`, `start_time`, `end_time`, `status`)
+SELECT '限时特价：冒菜套餐 5 折', 3, 9.00, 50, 0, NOW(), NOW() + INTERVAL 12 HOUR, 1
+FROM dual
+WHERE NOT EXISTS (SELECT 1 FROM `t_seckill_activity` WHERE `dish_id` = 3 AND `end_time` > NOW());
 
 SET FOREIGN_KEY_CHECKS = 1;

@@ -98,21 +98,57 @@ Headers: Authorization: <token>
 响应: { "code": 200, "data": { "userId": "...", "realName": "张三", "phone": "...", "email": "...", "role": "student", "avatar": "..." } }
 ```
 
-### 2.5 更新用户信息
+### 2.5 更新个人信息
 
 ```
-PUT /api/v1/auth/users/{id}
+PUT /api/v1/auth/users
 Headers: Authorization: <token>
 
-请求参数: { "realName": "...", "phone": "...", "email": "...", "avatar": "..." }
+请求参数: { "username": "...", "realName": "...", "phone": "...", "email": "...", "avatar": "..." }
 ```
 
-### 2.6 获取用户列表
+> 路径里**没有 `{id}`**：后端从 Token 取当前登录用户 ID，只能改自己。
+> 传进来的 `role` / `password` 会被忽略——避免出现「改一下个人资料顺便把自己提成管理员」。
+
+### 2.6 修改密码
 
 ```
-GET /api/v1/auth/users?role=student&page=1&size=10
-Headers: Authorization: <token> (system_admin)
+PUT /api/v1/auth/users/password
+Headers: Authorization: <token>
+
+请求参数: { "oldPassword": "...", "newPassword": "..." }
 ```
+
+### 2.7 账号列表（公开）
+
+```
+GET /api/v1/auth/accounts?role=student
+```
+
+返回已注册账号的 `userId` / `username` / `realName` / `role`，供登录页与忘记密码页的下拉选择。
+不传 `role` 返回全部。
+
+### 2.8 管理员账号列表（公开）
+
+```
+GET /api/v1/auth/admin-accounts
+```
+
+只返回 `canteen_admin` / `system_admin`，供管理员登录页下拉选择。
+
+> 2.7 / 2.8 都**不需要登录**——登录页还没拿到 Token，拿不到就填不了账号。
+> 代价是账号名（学号/工号）与真实姓名对外可见，这是本项目为演示便利做的取舍，
+> 公网部署前应当关掉或加限流。
+
+### 2.9 忘记密码（公开）
+
+```
+POST /api/v1/auth/forgot-password
+
+请求参数: { "userId": "...", "realName": "...", "newPassword": "..." }
+```
+
+靠「学号/工号 + 真实姓名」两个都对上才允许重置。
 
 ## 三、用户管理模块 `/api/v1/users`
 
@@ -331,12 +367,48 @@ GET /api/v1/orders?windowId=1&status=1&page=1&size=10
 GET /api/v1/orders/{id}
 ```
 
-### 8.4 支付
+### 8.4 支付（支付宝沙箱）
+
+> 原「模拟支付」接口 `POST /api/v1/orders/{id}/pay` **已删除**——它是「调用方说付了就付了」，任何登录用户都能把自己的订单零成本刷成已支付。改为支付宝沙箱电脑网站支付，由三个接口构成。
+
+#### 8.4.1 发起支付
 
 ```
-POST /api/v1/orders/{id}/pay
-参数(body): { "paymentMethod": "alipay" }
+POST /api/v1/pay/alipay/{orderId}
+Headers: Authorization: <token>
+
+响应: { "code": 200, "data": "<收银台表单 HTML 字符串>" }
 ```
+
+返回的 HTML 需注入 DOM 后**手动** `form.submit()`（浏览器不执行 `innerHTML` 注入进来的 `<script>`），整页跳转到支付宝收银台。会校验订单归属与状态；若支付宝侧显示该单其实已支付，则直接补齐落库并提示「无需重复支付」。
+
+#### 8.4.2 异步通知（支付宝 → 后端）
+
+```
+POST /api/v1/pay/alipay/notify        （无需登录，SaToken 白名单放行）
+参数(form): out_trade_no / trade_no / trade_status / total_amount / app_id / sign ...
+
+响应: 纯文本 "success" 或 "failure"
+```
+
+处理顺序：验签（RSA2）→ `app_id` 比对 → 状态白名单（`TRADE_SUCCESS` / `TRADE_FINISHED`）→ 金额逐位比对 → 幂等落库。
+
+⚠️ **必须返回纯文本 `success`**，不能走项目统一的 `SaResult` JSON 包装——支付宝只认这个字符串，收到别的会按 4m/10m/… 的节奏重试 25 小时。
+
+#### 8.4.3 主动查询（回跳页调用）
+
+```
+POST /api/v1/pay/alipay/{orderId}/sync
+Headers: Authorization: <token>
+
+响应: { "code": 200, "data": { "orderId": 311, "orderNo": "202610240002", "paid": true, "orderStatus": 1 } }
+```
+
+用户从收银台跳回后由回跳页 `/pay/result` 调用，后端反向 `alipay.trade.query` 查真实状态再落库。两条路径最终都收敛到 `TOrderService#markPaidByAlipay` 这一个落库入口，金额校验与幂等只写一处。
+
+本地 localhost 收不到异步通知（无公网地址），这是开发环境下的主力路径；部署到有公网的环境后异步通知自动生效，本接口退化为一道冗余保险，**代码零改动**。
+
+> **同步返回 vs 异步通知的定位**：把同步返回当作受理结果，异步通知作为最终结果。回跳页 URL 上支付宝带回的参数只用于**定位是哪一单**，绝不能用于判断支付状态（用户手敲一个 `/pay/result?out_trade_no=xxx` 就能伪造）。
 
 ### 8.5 取消
 

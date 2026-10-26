@@ -1,0 +1,1 @@
+import{n as e}from"./request-Ct7mxIS2.js";var t={list:t=>e.get(`/dishes`,{params:t}),getStats:t=>e.get(`/dishes/stats`,{params:t}),create:t=>e.post(`/dishes`,t),update:(t,n)=>e.put(`/dishes/${t}`,n),remove:t=>e.delete(`/dishes/${t}`),updateStock:(t,n)=>e.patch(`/dishes/${t}/stock`,null,{params:{stockCount:n}})};export{t};

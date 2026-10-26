@@ -21,7 +21,7 @@
 | RabbitMQ | 5672 (容器内部) | 消息队列 |
 | RabbitMQ 管理 | 15672 (容器内) | 管理面板 |
 | Nginx | 80 | 前端 + 反向代理 |
-| Vue 开发 | 5183 | 前端开发服务器 |
+| Vue 开发 | 5173 | 前端开发服务器（Vite 默认端口） |
 
 > 生产环境中间件端口不映射到宿主机公网，仅 Docker 内网通信。
 
@@ -61,10 +61,22 @@ DB_PORT=3306
 DB_NAME=order_on_campus
 DB_USER=root
 DB_PASSWORD=你的数据库密码
+REDIS_HOST=redis
+REDIS_PORT=6379
 REDIS_PASSWORD=你的Redis密码
+RABBITMQ_HOST=rabbitmq
+RABBITMQ_PORT=5672
 RABBITMQ_USER=guest
 RABBITMQ_PASSWORD=你的RabbitMQ密码
 DRUID_PASSWORD=你的Druid密码
+
+# 支付宝沙箱（可留空：留空时后端照常启动，支付接口返回「支付宝未配置」）
+ALIPAY_APP_ID=
+ALIPAY_PRIVATE_KEY=
+ALIPAY_PUBLIC_KEY=
+# 异步通知必须公网可达；本地/内网部署留空，支付结果由「主动查询」兜底同步
+ALIPAY_NOTIFY_URL=
+ALIPAY_RETURN_URL=http://localhost:8099/pay/result
 ```
 
 ### 2.3 启动服务
@@ -229,10 +241,19 @@ sudo nginx -t && sudo systemctl reload nginx
 | RABBITMQ_PORT | RabbitMQ 端口 | 5672 |
 | RABBITMQ_USER | RabbitMQ 用户 | guest |
 | RABBITMQ_PASSWORD | RabbitMQ 密码 | guest |
-| DRUID_USER | Druid 面板用户 | admin |
-| DRUID_PASSWORD | Druid 面板密码 | _(必填)_ |
-| WS_ALLOWED_ORIGINS | WebSocket 域名 | * |
-| MYBATIS_LOG_IMPL | SQL 日志 | NoLoggingImpl |
+| DRUID_PASSWORD | Druid 面板密码（用户名固定为 `admin`，写在 `application.yml` 里） | admin123 |
+| DRUID_ENABLED | 开关 Druid 监控面板 | true |
+| SPRINGDOC_ENABLED | 开关 Swagger 文档 | true |
+| WEBSOCKET_ALLOWED_ORIGINS | WebSocket 允许的跨域来源（多个逗号分隔） | * |
+| ALIPAY_APP_ID | 支付宝沙箱 APPID | _(空)_ |
+| ALIPAY_PRIVATE_KEY | 应用私钥（PKCS8） | _(空)_ |
+| ALIPAY_PUBLIC_KEY | **支付宝公钥**（不是自己的应用公钥） | _(空)_ |
+| ALIPAY_GATEWAY_URL | 支付宝网关 | 沙箱网关 |
+| ALIPAY_NOTIFY_URL | 异步通知地址（须公网可达） | _(空=不下发该参数)_ |
+| ALIPAY_RETURN_URL | 同步回跳地址 | http://localhost:8099/pay/result |
+
+> 沙箱三要素（`ALIPAY_APP_ID` / `ALIPAY_PRIVATE_KEY` / `ALIPAY_PUBLIC_KEY`）**任意缺失都不影响后端启动**，
+> 只是调用支付接口时返回「支付宝未配置」，其余功能照常。
 
 **使用方式**：
 

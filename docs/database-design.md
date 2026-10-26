@@ -1,4 +1,4 @@
-# 数据库设计333
+# 数据库设计
 
 ## 一、ER 图（实体关系）
 
@@ -49,9 +49,12 @@
        │     │ status               │       │ dish_id(FK) │  ││
        │     │ total_amount         │       │ window_id   │  ││
        │     │ payment_method       │       │ quantity    │  ││
-       │     │ remark               │       │ create_time │  ││
-       │     │ create_time          │       └─────────────┘  ││
+       │     │ alipay_trade_no      │       │ create_time │  ││
+       │     │ seckill_activity_id  │       └─────────────┘  ││
+       │     │ remark               │                        ││
+       │     │ create_time          │                        ││
        │     │ pay_time             │                        ││
+       │     │ pay_expire_time      │                        ││
        │     │ accept_time          │                        ││
        │     │ finish_time          │                        ││
        │     │ pickup_time          │                        ││
@@ -76,7 +79,7 @@
        │  │         t_evaluation              │               │
        │  │───────────────────────────────────│               │
        │  │ id (PK)                           │               │
-       │  │ order_id (FK) UNIQUE              │               │
+       │  │ order_id (FK，一单多评)           │               │
        │  │ user_id (FK) ─────────────────────┘               │
        │  │ window_id (FK) ───────────────────────────────────┘
        │  │ rating
@@ -84,6 +87,16 @@
        │  │ reply
        │  │ create_time
        │  │ reply_time
+       │  └───────────────────────────────────┘
+       │
+       │  ┌───────────────────────────────────┐
+       │  │       t_seckill_activity          │
+       │  │───────────────────────────────────│
+       │  │ id (PK)                           │
+       │  │ dish_id (FK → t_dish)             │
+       │  │ name / seckill_price              │
+       │  │ seckill_stock / sold              │
+       │  │ start_time / end_time / status    │
        │  └───────────────────────────────────┘
        │
        │  ┌────────────────────────────┐
@@ -101,6 +114,12 @@
 ```
 
 ## 二、表结构设计
+
+> 全量建表 + 种子数据见 [`docs/sql/order_on_campus.sql`](sql/order_on_campus.sql)；
+> 后续每一次结构变更都以增量脚本的形式放在同目录下，按需手工执行：
+> `migrate_alipay.sql`（支付宝交易号）、`migrate_payment_method.sql`（支付方式白名单）、
+> `migrate_seckill.sql`（秒杀活动表）、`migrate_seckill_rebuy.sql`（取消后可重抢）、
+> `migrate_multi_eval.sql`（评价由一单一评放开为一单多评）。
 
 ### 2.1 用户表 `t_user`
 
@@ -181,22 +200,35 @@
 | 字段名 | 类型 | 约束 | 说明 |
 |--------|------|------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 订单 ID |
-| order_no | VARCHAR(32) | UNIQUE, NOT NULL | 订单编号 |
+| order_no | VARCHAR(32) | UNIQUE, NOT NULL | 订单编号（同时用作支付宝 `out_trade_no`） |
 | user_id | BIGINT | FK, NOT NULL | 用户 ID |
 | window_id | BIGINT | FK, NOT NULL | 窗口 ID |
+| seckill_activity_id | BIGINT | - | 秒杀活动 ID（普通订单为 NULL） |
 | pickup_no | VARCHAR(10) | NOT NULL | 取餐号 |
 | pickup_time_slot | VARCHAR(50) | NOT NULL | 取餐时间段 |
-| status | TINYINT | NOT NULL | 0-待支付 1-待制作 2-待取餐 3-已取餐 4-已取消 |
+| status | TINYINT | NOT NULL | 0-待支付 1-待制作 2-制作完成 3-已取餐 4-已取消 |
 | total_amount | DECIMAL(10,2) | NOT NULL | 总金额 |
-| payment_method | VARCHAR(20) | - | alipay / wechat |
+| payment_method | VARCHAR(20) | - | 支付方式：`alipay`（白名单只约束**新增**；改造前存量行含 `wechat` / NULL，刻意不回填） |
+| alipay_trade_no | VARCHAR(64) | UNIQUE | 支付宝交易号 `trade_no`（对账/退款的依据；未支付成功时为 NULL） |
 | remark | VARCHAR(200) | - | 备注 |
 | create_time | DATETIME | DEFAULT CURRENT_TIMESTAMP | 下单时间 |
 | pay_time | DATETIME | - | 支付时间 |
+| pay_expire_time | DATETIME | - | 待支付结束时间（超时自动取消） |
 | accept_time | DATETIME | - | 接单时间 |
 | finish_time | DATETIME | - | 制作完成时间 |
 | pickup_time | DATETIME | - | 取餐时间 |
 | cancel_time | DATETIME | - | 取消时间 |
 | cancel_reason | VARCHAR(200) | - | 取消原因 |
+| seckill_active | TINYINT | 虚拟生成列 | 秒杀「一人一单」槽位：1=占用中（非取消的秒杀单）；NULL=已取消，不参与唯一约束 |
+
+**索引**
+
+| 索引名 | 字段 | 类型 | 作用 |
+|--------|------|------|------|
+| order_no | order_no | UNIQUE | 订单号唯一 |
+| uk_seckill_user | seckill_activity_id, user_id, seckill_active | UNIQUE | 秒杀一人一单的 DB 兜底（三列组合，否则取消后无法再抢） |
+| uk_alipay_trade_no | alipay_trade_no | UNIQUE | 三层幂等的第二层：一笔支付宝交易只能落到一条订单上 |
+| idx_user_id | user_id | INDEX | 按用户查订单 |
 
 ### 2.7 订单详情表 `t_order_detail`
 
@@ -216,7 +248,7 @@
 | 字段名 | 类型 | 约束 | 说明 |
 |--------|------|------|------|
 | id | BIGINT | PK, AUTO_INCREMENT | 评价 ID |
-| order_id | BIGINT | FK, UNIQUE | 订单 ID（唯一，一单一评） |
+| order_id | BIGINT | - | 订单 ID（可为 NULL；**不唯一，一单多评**——同一次下单里的每个窗口可各评一次） |
 | user_id | BIGINT | FK, NOT NULL | 用户 ID |
 | window_id | BIGINT | FK, NOT NULL | 窗口 ID |
 | rating | TINYINT | NOT NULL | 评分 1-5 |
@@ -238,25 +270,62 @@
 | is_read | TINYINT | DEFAULT 0 | 0-未读 1-已读 |
 | create_time | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
 
+### 2.10 秒杀活动表 `t_seckill_activity`
+
+| 字段名 | 类型 | 约束 | 说明 |
+|--------|------|------|------|
+| id | BIGINT | PK, AUTO_INCREMENT | 活动 ID |
+| name | VARCHAR(100) | NOT NULL | 活动名称 |
+| dish_id | BIGINT | FK, NOT NULL | 关联菜品 ID（秒杀卖的套餐菜品） |
+| seckill_price | DECIMAL(10,2) | NOT NULL | 秒杀价（与 `t_dish.price` 不同，下单时按此价快照） |
+| seckill_stock | INT | NOT NULL | 活动配额（**与菜品自身的 `stock` 是两套数**，抢购只扣这一套） |
+| sold | INT | NOT NULL, DEFAULT 0 | 已抢数量（成功创建订单数） |
+| start_time | DATETIME | NOT NULL | 开抢时间 |
+| end_time | DATETIME | NOT NULL | 结束时间 |
+| status | TINYINT | DEFAULT 1 | 1-启用 0-停用 |
+| create_time | DATETIME | DEFAULT CURRENT_TIMESTAMP | 创建时间 |
+| update_time | DATETIME | DEFAULT CURRENT_TIMESTAMP ON UPDATE | 更新时间 |
+
+**索引**
+
+| 索引名 | 字段 | 类型 | 作用 |
+|--------|------|------|------|
+| idx_dish_id | dish_id | INDEX | 按菜品查活动 |
+| idx_time | start_time, end_time | INDEX | 活动时间窗筛选 |
+| idx_status | status | INDEX | 启停筛选 |
+
+> 秒杀链路的库存真相分两层：**Redis 是预扣层**（Lua 脚本原子完成「查库存 + 一人一单占位 + 扣减」），
+> 这张表是**落库层**（RabbitMQ 消费者异步写入）。两边对不上时由 `task/SeckillReconcileTask` 巡检告警，
+> 详见 [architecture.md](architecture.md) 与 [项目修改.md](../项目修改.md)。
+
 ## 三、索引策略
 
 | 表 | 索引字段 | 类型 | 用途 |
 |------|----------|------|------|
 | t_user | user_id | UNIQUE | 登录查询 |
 | t_user | role | INDEX | 角色筛选 |
+| t_user | status | INDEX | 启用/禁用筛选 |
+| t_canteen | admin_id | UNIQUE | 食堂管理员唯一绑定 |
 | t_window | canteen_id | INDEX | 按食堂查窗口 |
-| t_window | admin_id | UNIQUE | 管理员唯一绑定 |
+| t_window | admin_id | UNIQUE | 窗口管理员唯一绑定 |
 | t_dish | window_id | INDEX | 按窗口查菜品 |
 | t_dish | category | INDEX | 分类筛选 |
-| t_cart | (user_id, dish_id) | UNIQUE | 防重复 |
-| t_order | user_id | INDEX | 用户订单 |
-| t_order | window_id | INDEX | 窗口订单 |
-| t_order | status | INDEX | 状态筛选 |
+| t_dish | status | INDEX | 上下架筛选 |
+| t_cart | (user_id, dish_id) | UNIQUE | 同一菜品不重复加购 |
+| t_order | order_no | UNIQUE | 订单号查询（同时是支付宝 `out_trade_no`） |
+| t_order | (seckill_activity_id, user_id, seckill_active) | UNIQUE | 秒杀一人一单的 DB 兜底 |
+| t_order | alipay_trade_no | UNIQUE | 一笔支付宝交易只能落到一条订单上 |
+| t_order | user_id / window_id / status | INDEX | 用户订单 / 窗口订单 / 状态筛选 |
+| t_order | pickup_no | INDEX | 按取餐号查询 |
 | t_order | create_time | INDEX | 按时间排序 |
 | t_order_detail | order_id | INDEX | 订单明细 |
-| t_evaluation | order_id | UNIQUE | 一单一评 |
-| t_evaluation | window_id | INDEX | 窗口评价 |
-| t_notification | user_id | INDEX | 用户通知 |
+| t_order_detail | dish_id | INDEX | 菜品维度统计 |
+| t_evaluation | window_id / rating / user_id | INDEX | 窗口评价 / 评分筛选 / 用户评价 |
+| t_notification | user_id / is_read | INDEX | 用户通知 / 未读筛选 |
+| t_seckill_activity | dish_id / (start_time, end_time) / status | INDEX | 关联菜品 / 活动时间窗 / 启停筛选 |
+
+> `t_evaluation.order_id` **没有索引**：原先的 `order_id` 唯一索引已在 `migrate_multi_eval.sql` 中
+> `DROP INDEX order_id` 去掉（放开了「一单一评」的限制），该脚本未补普通索引。
 
 ## 四、数据字典
 

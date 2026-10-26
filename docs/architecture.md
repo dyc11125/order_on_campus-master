@@ -46,15 +46,17 @@
                 │                   │
         ┌───────▼───────┐   ┌──────▼───────┐
         │    Redis      │   │  RabbitMQ    │
-        │  • 会话缓存    │   │  • 订单通知   │
-        │  • 热点数据    │   │  • 异步处理   │
-        │  • 购物车     │   │  • 延迟消息   │
+        │  • 秒杀预扣    │   │  • 秒杀下单   │
+        │  • 一人一单    │   │  • 超时取消   │
+        │  • 会话缓存    │   │  • 取餐超时   │
+        │  • 热点数据    │   │              │
         └───────────────┘   └──────┬───────┘
                                    │
         ┌──────────────────────────▼──────────┐
         │            MySQL 8.0                │
-        │  用户表 / 食堂表 / 窗口表 / 菜品表    │
-        │  订单表 / 订单详情 / 评价表 / 通知表   │
+        │  用户 / 食堂 / 窗口 / 菜品 / 购物车   │
+        │  订单 / 订单详情 / 评价 / 通知        │
+        │  秒杀活动                            │
         └─────────────────────────────────────┘
 ```
 
@@ -67,9 +69,10 @@
 | Spring Boot | 3.5.15 | 自动配置、嵌入式容器，生态完善 |
 | MyBatis-Plus | 3.5+ | 通用 CRUD、分页、Lambda 查询，无需手写 XML |
 | MySQL | 8.0 | 成熟稳定，支持 JSON、窗口函数等现代化特性 |
-| Redis | 7.x | 高性能内存缓存，会话管理、购物车缓存 |
-| RabbitMQ | 3.13 | 可靠消息队列，订单状态变更推送、延迟消息 |
+| Redis | 7.x | 高性能内存缓存；秒杀库存预扣与「一人一单」占位、会话管理 |
+| RabbitMQ | 3.13 | 可靠消息队列；秒杀异步落库削峰、订单超时取消与取餐超时（延迟队列） |
 | Sa-Token | 1.45.0 | 轻量级权限认证框架，比 Shiro 更简洁 |
+| Alipay SDK | 4.40.1044.ALL | 支付宝沙箱电脑网站支付（下单 / 验签 / 查询 / 关单） |
 | WebSocket | Spring 原生 | 双向实时通信，订单状态实时推送到前端 |
 | Swagger | SpringDoc (OpenAPI 3.0) | 自动生成 API 文档，支持在线调试 |
 | Druid | 1.2+ | 数据库连接池 + SQL 监控面板 |
@@ -82,7 +85,7 @@
 | Vue 3 | 3.5+ | Composition API、性能优化 |
 | Naive UI | 2.44+ | 组件丰富、TypeScript 友好、按需加载 |
 | Vue Router | 4.x | Vue 3 官方路由管理、动态路由、路由守卫 |
-| Pinia | 2.x | Vue 3 官方状态管理 |
+| Pinia | 3.x | Vue 3 官方状态管理 |
 | Vite | 8.x | 极速 HMR、Rollup 构建、原生 ESM |
 | Axios | 1.x | HTTP 请求封装、拦截器 |
 | @vicons/ionicons5 | - | 图标库 |
@@ -105,7 +108,10 @@ com.dyc.ooc
 │   ├── SaTokenConfig            # Sa-Token 权限配置
 │   ├── SwaggerConfig            # SpringDoc 配置
 │   ├── WebConfig                # CORS 跨域 + 静态资源
-│   └── WebSocketConfig          # WebSocket 端点配置
+│   ├── WebSocketConfig          # WebSocket 端点配置
+│   ├── RabbitMQConfig           # 队列 / 交换机 / 延迟队列声明
+│   ├── StpInterfaceImpl         # Sa-Token 角色与权限来源
+│   └── AlipayConfig             # 支付宝客户端与密钥配置
 │
 ├── controller/             # 控制器层
 │   ├── SecurityController       # 认证接口（登录/注册/登出/个人信息）
@@ -115,6 +121,8 @@ com.dyc.ooc
 │   ├── DishesController         # 菜品管理接口
 │   ├── CartController           # 购物车接口
 │   ├── OrderController          # 订单接口（含状态流转）
+│   ├── PaymentController        # 支付宝支付接口（发起/异步通知/主动查询）
+│   ├── SeckillController        # 秒杀活动与抢购接口
 │   ├── EvaluationController     # 评价接口
 │   ├── NotificationController   # 通知接口
 │   ├── StatsController          # 数据统计接口（窗口/全局）
@@ -128,6 +136,8 @@ com.dyc.ooc
 │   ├── TCartService 及 impl/
 │   ├── TOrderService 及 impl/
 │   ├── TOrderDetailService 及 impl/
+│   ├── TSeckillActivityService 及 impl/   # 秒杀活动（库存预热 / 占位 key 统计）
+│   ├── AlipayService 及 impl/             # 支付宝下单 / 验签 / 查询 / 关单
 │   ├── TEvaluationService 及 impl/
 │   ├── TNotificationService 及 impl/
 │   ├── StatsService 及 impl/
@@ -137,10 +147,11 @@ com.dyc.ooc
 │   ├── TUserMapper
 │   ├── TCanteenMapper
 │   ├── TWindowMapper
-│   ├── TDishMapper
+│   ├── TDishMapper              # 含原子扣减 / 归还库存 SQL
 │   ├── TCartMapper
 │   ├── TOrderMapper
 │   ├── TOrderDetailMapper
+│   ├── TSeckillActivityMapper
 │   ├── TEvaluationMapper
 │   └── TNotificationMapper
 │
@@ -152,6 +163,7 @@ com.dyc.ooc
 │   ├── TCart                   # 购物车表
 │   ├── TOrder                  # 订单表
 │   ├── TOrderDetail            # 订单详情表
+│   ├── TSeckillActivity        # 秒杀活动表
 │   ├── TEvaluation             # 评价表
 │   ├── TNotification           # 通知表
 │   └── PageResult              # 分页结果
@@ -161,11 +173,25 @@ com.dyc.ooc
 │   ├── OrderDetailVO            # 订单详情视图
 │   ├── OrderListVO              # 订单列表视图
 │   ├── OrderSubmitVO            # 订单提交结果
+│   ├── SeckillActivityVO        # 秒杀活动视图
+│   ├── AlipayTradeVO            # 支付宝收银台表单
+│   ├── PaySyncVO                # 支付状态同步结果
 │   ├── EvaluationVO             # 评价视图
 │   ├── EvaluationPageVO         # 评价分页
 │   ├── WindowStatsVO            # 窗口统计
 │   ├── OverviewStatsVO          # 全局统计
+│   ├── DailyRevenueVO           # 日营收统计
 │   └── WsMessageVO              # WebSocket 消息
+│
+├── mq/                     # 消息队列
+│   ├── SeckillOrderSender       # 秒杀下单消息投递
+│   ├── SeckillOrderConsumer     # 秒杀异步落库（含失败回补库存）
+│   ├── OrderDelaySender         # 订单超时延迟消息投递
+│   └── OrderTimeoutConsumer     # 超时取消（删单前先反查支付宝交易）
+│
+├── task/                   # 定时任务
+│   ├── SeckillPreheatTask       # 秒杀活动开始前预热库存到 Redis
+│   └── SeckillReconcileTask     # 秒杀链路一致性巡检（只告警不自动修）
 │
 ├── websocket/              # WebSocket
 │   ├── OrderWebSocketHandler    # 订单推送处理器
@@ -179,17 +205,20 @@ com.dyc.ooc
 ```
 src/
 ├── views/                  # 页面组件
-│   ├── Login.vue               # 学生登录/注册
-│   ├── AdminLogin.vue           # 管理员登录
+│   ├── Login.vue               # 学生登录/注册（含演示账号下拉）
+│   ├── AdminLogin.vue           # 管理员登录（含演示账号下拉）
+│   ├── ForgotPassword.vue       # 忘记密码
 │   ├── Profile.vue              # 个人设置（修改资料/密码）
 │   ├── NotFound.vue             # 404 页面
 │   │
 │   ├── student/                 # 学生端
 │   │   ├── CanteenList.vue       # 食堂列表（Hero 轮播）
 │   │   ├── MenuView.vue          # 菜单查看（窗口切换+评价）
+│   │   ├── Seckill.vue           # 秒杀活动（抢购入口）
 │   │   ├── Cart.vue              # 购物车
 │   │   ├── MyOrders.vue          # 我的订单
-│   │   └── OrderDetail.vue       # 订单详情
+│   │   ├── OrderDetail.vue       # 订单详情
+│   │   └── PayResult.vue         # 支付回跳页（主动查询兜底 + 多单续付）
 │   │
 │   ├── admin/                   # 食堂管理员端
 │   │   ├── Dashboard.vue         # 管理台首页
@@ -202,6 +231,7 @@ src/
 │       ├── CanteenManage.vue     # 食堂管理
 │       ├── WindowManage.vue      # 窗口管理
 │       ├── UserManage.vue        # 用户管理
+│       ├── SeckillManage.vue     # 秒杀活动管理
 │       └── SystemStats.vue       # 全局数据统计
 │
 ├── components/             # 公共组件
@@ -226,13 +256,17 @@ src/
 │   ├── dish.js                 # 菜品相关
 │   ├── cart.js                 # 购物车
 │   ├── order.js                # 订单（含状态流转）
+│   ├── pay.js                  # 支付宝支付（发起 / 主动查询）
+│   ├── seckill.js              # 秒杀活动与抢购
 │   ├── evaluation.js           # 评价
 │   ├── notification.js         # 通知
 │   ├── stats.js                # 统计
 │   └── upload.js               # 文件上传
 │
 └── utils/                  # 工具函数
-    └── websocket.js            # WebSocket 客户端
+    ├── websocket.js            # WebSocket 客户端
+    ├── alipay.js               # 支付发起与多单游标（三个支付入口共用）
+    └── demoAccounts.js         # 登录页演示账号下拉数据（演示环境专用，上线前删）
 ```
 
 ## 四、核心业务流程
@@ -249,7 +283,7 @@ src/
 
 ```
 浏览菜单 → 加入购物车 → 选择窗口 → 确认订单 → 选择取餐时段 → 
-支付(模拟) → 生成取餐号 → 食堂端接收订单 → 开始制作 → 制作完成 → 
+支付宝沙箱支付(电脑网站支付) → 异步通知验签/主动查询兜底 → 幂等落库 → 生成取餐号 → 食堂端接收订单 → 开始制作 → 制作完成 → 
 WebSocket 推送通知 → 学生取餐 → 核验取餐号 → 确认 → 评价
 ```
 
