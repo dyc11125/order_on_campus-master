@@ -7,6 +7,7 @@ import { PersonOutline, LockClosedOutline, CallOutline, MailOutline, IdCardOutli
 import { registerMsgHandlers } from '@/api/request'
 import { authApi } from '@/api/auth'
 import UploadImage from '@/components/UploadImage.vue'
+import { demoAccountOptions, findDemoAccount } from '@/utils/demoAccounts'
 
 const router = useRouter()
 const user = useUserStore()
@@ -23,6 +24,16 @@ const loading = ref(false)
 
 // Login form
 const loginForm = ref({ userId: '', password: '' })
+
+// 演示账号一键填充：只服务于演示环境（面试官/访客不用翻文档找账号），与登录鉴权逻辑无关
+const demoKey = ref(null)
+const demoOptions = demoAccountOptions(['student', 'canteen_admin', 'system_admin'])
+function fillDemoAccount(key) {
+  const acc = findDemoAccount(key)
+  if (!acc) return
+  loginForm.value.userId = acc.userId
+  loginForm.value.password = acc.password
+}
 
 // 已注册账号下拉（学号/工号 → 名字-角色），接口不可用时仍可手动输入
 const accountOptions = ref([])
@@ -131,6 +142,17 @@ async function doRegister() {
         </template>
         <NTabPane name="login" tab="登录">
           <form @submit.prevent="doLogin" style="display:flex;flex-direction:column;gap:16px;padding-top:8px;">
+            <!-- 演示账号一键填充：只服务于演示环境（访客不用翻文档找账号密码），与登录鉴权逻辑无关 -->
+            <NSelect
+              v-model:value="demoKey"
+              :options="demoOptions"
+              placeholder="演示账号：选一个自动填充（访客体验用）"
+              size="medium"
+              round
+              clearable
+              :disabled="loading"
+              @update:value="fillDemoAccount"
+            />
             <NSelect
               v-model:value="loginForm.userId"
               :options="accountOptions"

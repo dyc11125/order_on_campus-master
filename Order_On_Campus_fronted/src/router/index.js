@@ -16,6 +16,12 @@ const routes = [
   { path: '/cart', name: 'Cart', component: () => import('@/views/student/Cart.vue'), meta: { role: 'student' } },
   { path: '/orders', name: 'MyOrders', component: () => import('@/views/student/MyOrders.vue'), meta: { role: 'student' } },
   { path: '/orders/:id', name: 'OrderDetail', component: () => import('@/views/student/OrderDetail.vue'), meta: { role: 'student' } },
+  // 支付宝支付回跳页：alipay.return_url 的落点，浏览器付完款会被 302 到这里。
+  // 这一条同时要配两处后端白名单，否则不可达（见 SaTokenConfig / WebConfig）：
+  //   ① SaTokenConfig 的 excludePathPatterns 放行 "/pay/result"（不放行会被 401 挡掉）
+  //   ② WebConfig 的 addViewController 把它 forward 到 index.html（否则刷新深链接 Whitelabel 404）
+  // meta.role 是 'student'：本页要调 sync 接口，必须带登录态；管理员账号没有支付入口
+  { path: '/pay/result', name: 'PayResult', component: () => import('@/views/student/PayResult.vue'), meta: { role: 'student' } },
 
   // Canteen Admin
   { path: '/admin', name: 'AdminDashboard', component: () => import('@/views/admin/Dashboard.vue'), meta: { role: 'canteen_admin' } },

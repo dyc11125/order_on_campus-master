@@ -6,6 +6,7 @@ import { NButton, NInput, NIcon, NCard, NText, NTag, NSelect, useMessage } from 
 import { PersonOutline, LockClosedOutline, ShieldCheckmarkOutline } from '@vicons/ionicons5'
 import { registerMsgHandlers } from '@/api/request'
 import { authApi } from '@/api/auth'
+import { demoAccountOptions, findDemoAccount } from '@/utils/demoAccounts'
 
 const router = useRouter()
 const user = useUserStore()
@@ -19,6 +20,16 @@ registerMsgHandlers({
 const loginForm = ref({ userId: '', password: '' })
 const loading = ref(false)
 const accountOptions = ref([])
+
+// 演示账号一键填充：只服务于演示环境（访客不用翻文档找账号密码），与登录鉴权逻辑无关
+const demoKey = ref(null)
+const demoOptions = demoAccountOptions(['canteen_admin', 'system_admin'])
+function fillDemoAccount(key) {
+  const acc = findDemoAccount(key)
+  if (!acc) return
+  loginForm.value.userId = acc.userId
+  loginForm.value.password = acc.password
+}
 
 // 登录页加载管理员账号下拉选项（接口不可用时仍可手动输入工号）
 onMounted(async () => {
@@ -76,6 +87,17 @@ async function doLogin() {
 
       <!-- Form -->
       <div class="form-fields">
+        <!-- 演示账号一键填充：只服务于演示环境（访客不用翻文档找账号密码），与登录鉴权逻辑无关 -->
+        <NSelect
+          v-model:value="demoKey"
+          :options="demoOptions"
+          placeholder="演示账号：选一个自动填充（访客体验用）"
+          size="medium"
+          round
+          clearable
+          :disabled="loading"
+          @update:value="fillDemoAccount"
+        />
         <div class="field-group">
           <NText depth="3" class="field-label">工号</NText>
           <NSelect

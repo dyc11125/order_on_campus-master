@@ -3,8 +3,9 @@ import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api/order'
 import { evaluationApi } from '@/api/evaluation'
-import { NButton, NIcon, NCard, NTag, NEmpty, NText, NSteps, NStep, NRate, NInput, NModal, NSpace, NDivider, NRadioGroup, NRadio, useMessage } from 'naive-ui'
+import { NButton, NIcon, NCard, NTag, NEmpty, NText, NSteps, NStep, NRate, NInput, NModal, NDivider, useMessage } from 'naive-ui'
 import { ChevronBackOutline, StarOutline, ChatboxOutline, CreateOutline, FastFoodOutline, NotificationsOutline, CheckmarkCircleOutline, WalletOutline, CloseCircleOutline, CashOutline } from '@vicons/ionicons5'
+import { startAlipayPay } from '@/utils/alipay'
 
 const route = useRoute()
 const router = useRouter()
@@ -13,7 +14,8 @@ const order = ref(null)
 const showEval = ref(false)
 const showPay = ref(false)
 const evalForm = ref({ rating: 5, content: '' })
-const payForm = ref({ method: 'alipay', paying: false })
+// 支付方式已收敛到支付宝，不再是用户可选项，所以这里不存 method 字段了
+const payForm = ref({ paying: false })
 const myEval = ref(null)
 
 const statusMap = { 0: '待支付', 1: '待制作', 2: '待取餐', 3: '已取餐', 4: '已取消' }
@@ -24,23 +26,26 @@ async function doCancel() {
   router.push('/orders')
 }
 
-function openPayModal() { payForm.value = { method: 'alipay', paying: false }; showPay.value = true }
+function openPayModal() { payForm.value = { paying: false }; showPay.value = true }
 
+// 确认支付 → 发起支付宝支付并整页跳到收银台
+//
+// 改造前这里是【调 pay 接口 → 本地把 status 改成 1、statusText 改成"已支付待制作"
+// → 再拉一次详情】——整段都是前端自说自话，后端那个接口收到请求就置 1，钱一分没动。
+// 现在状态只能由后端拿支付宝的真实结果来改，前端一行都不许自己下结论；
+// 用户回来时落在回跳页，由它向后端反查后展示结果。
 async function confirmPay() {
   payForm.value.paying = true
-  try {
-    await orderApi.pay(order.value.orderId, payForm.value.method)
-    showPay.value = false
-    // 支付成功：本地立即更新状态，页面无需刷新即显示"已支付待制作"
-    order.value.status = 1
-    order.value.statusText = '已支付待制作'
-    order.value.payTime = new Date().toISOString()
-    // 再拉一次详情同步时间线等信息（失败不影响状态展示）
-    try {
-      const res = await orderApi.detail(order.value.orderId)
-      if (res.data) order.value = res.data
-    } catch { /* 忽略：本地状态已更新 */ }
-  } catch { /* 拦截器已自动提示 */ }
+  const id = order.value.orderId
+
+  // 付完这一笔回到本单详情页（这一页只有一个订单，不涉及多单游标）
+  const r = await startAlipayPay(id, { orderIds: [id], index: 0, from: `/orders/${id}` })
+
+  // ok 时表单已提交、浏览器正在整页跳走：故意不把 paying 置回 false，挡住重复点击。
+  // 失败路径必定走到下面两行，不存在按钮卡在 loading 的风险。
+  if (r.ok) return
+  // toasted 表示 request.js 的拦截器已经弹过这条错误，别再弹第二条（见 utils/alipay.js 的返回值说明）
+  if (!r.toasted) msg.error(r.msg || '发起支付失败')
   payForm.value.paying = false
 }
 
@@ -196,9 +201,8 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         <NDivider />
         <div>
           <NText depth="2" style="display:block;margin-bottom:8px;">支付方式</NText>
-          <NRadioGroup v-model:value="payForm.method">
-            <NSpace><NRadio value="alipay">支付宝</NRadio><NRadio value="wechat">微信支付</NRadio></NSpace>
-          </NRadioGroup>
+          <!-- 只留支付宝，不再做成可选项（理由见 Cart.vue 同一处：不留"能选但是假的"） -->
+          <NText strong>支付宝</NText>
         </div>
         <NDivider />
         <div style="display:flex;align-items:center;justify-content:space-between;">

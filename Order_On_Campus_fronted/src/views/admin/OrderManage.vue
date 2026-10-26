@@ -39,6 +39,47 @@ function getDisplayStatusType(o) {
   return statusType[o.status] || 'default'
 }
 
+// 支付方式显示映射
+//
+// 为什么不是"把 alipay 翻译成支付宝"就完事：库里还有接入支付宝**之前**的存量值。
+// 实测分布（开发库，见 docs/sql/migrate_payment_method.sql）：alipay 38 / wechat 8 / NULL 2
+// （开发库含种子之外的测试订单；纯种子导入得到的是 alipay 18 / wechat 6 / NULL 2，两边不同属正常。）
+// 那 8 行 wechat 和 2 行 NULL 是"模拟支付"时代写进去的——当时 payment_method 只是存进库的
+// 一个字符串，从未通过任何真实通道付过款。接真支付时后端加了白名单（只认 alipay），
+// 但**白名单只约束新增，刻意不回填存量**：改写这 10 行不会让数据"更真实"，只会抹掉
+// "这批数据来自改造前"这个事实。所以这里给历史值配一个有区分度的中文——
+// **数据保留事实，展示层负责解释**。
+//
+// 顺带避免一个穿帮：管理页原来直接把字段值原样渲染，出现 "wechat" 就等于
+// 对外说"这个系统支持微信支付"，而实际上微信根本没接（个人拿不到商户号资质）。
+const paymentMethodMap = {
+  alipay: '支付宝',
+  wechat: '微信支付（改造前）',
+}
+function getPaymentMethodText(o) {
+  if (!o) return '-'
+  if ('paymentMethod' in o) {
+    // 快路径：字段在（详情已合并过，或本值非 NULL），直接映射
+    const v = o.paymentMethod
+    if (v === null || v === '') return '未记录（改造前）'
+    // 兜底不写成 '-'：真冒出第三个值时原样显示并标注。映射表的默认分支如果把未知值
+    // 吞成空白，将来多接一条支付通道、前端漏改这里，管理员看到的是"空"，而不是"有个不认识的值"
+    return paymentMethodMap[v] || `${v}（未知值）`
+  }
+  // 慢路径：字段不在。⚠️ 这里有两个成因，**单看字段分不开**，必须另找一个信号：
+  //   ① 详情还没拉回来——`GET /orders`（OrderListVO）根本没有 paymentMethod 字段，
+  //      它只在 `GET /orders/{id}`（OrderDetailVO）里；而点开订单是先渲染列表行、
+  //      再拉详情 spread 合并（见 selectOrder），所以有一段窗口期字段是缺的
+  //   ② 详情回来了，但库里那一行确实是 NULL——后端配了
+  //      `spring.jackson.default-property-inclusion: non_null`（application.yml:118），
+  //      **值为 null 的字段整个 key 都不会序列化**，所以"库里是 NULL"和"字段没来"
+  //      在 JSON 层面长得一模一样
+  // 用「这一单的详情是否已加载」做判据：加载过 ⇒ 只能是成因 ②。
+  // 若不做这个区分而把两者都当成存量 NULL，**每一笔正常订单点开时都会先闪一下
+  // "未记录（改造前）"再跳成"支付宝"**——比不映射更容易误导人。
+  return detailLoadedId.value === o.orderId ? '未记录（改造前）' : '-'
+}
+
 const tabs = [
   { key: 'pending', label: '待制作', status: 1, accepted: false, icon: CreateOutline },
   { key: 'preparing', label: '制作中', status: 1, accepted: true, icon: FastFoodOutline },
@@ -50,6 +91,11 @@ const tabs = [
 function switchTab(key) { tab.value = key; selectedId.value = null; currentPage.value = 1; fetchOrders() }
 
 const selected = computed(() => orders.value.find(o => o.orderId === selectedId.value))
+// 已经把自己的详情合并进来的订单 id（详情是点了才拉的，见 selectOrder）。
+// 存在的唯一用途：区分"字段还没来"和"字段来了、但库里是 NULL"——后者因为后端配了
+// `spring.jackson.default-property-inclusion: non_null`，整个 key 都不会出现在 JSON 里。
+// 详见 getPaymentMethodText 的注释。
+const detailLoadedId = ref(null)
 
 function getManagedCanteenId() {
   return user.managedCanteenId || (() => { try { return JSON.parse(localStorage.getItem('managedCanteenId') || 'null') } catch { return null } })()
@@ -116,12 +162,16 @@ onMounted(initPage)
 
 async function selectOrder(row) {
   selectedId.value = row.orderId
+  // 必须先清掉：详情返回前这一步若留着上一轮的 id，而恰好又是同一单（比如"返回列表→
+  // 重新点开"，中间 refreshAll 把合并进去的字段冲掉了），就会被误判成"详情已加载"
+  detailLoadedId.value = null
   detailLoading.value = true
   try {
     const res = await orderApi.detail(row.orderId)
     if (res.data) {
       const idx = orders.value.findIndex(o => o.orderId === row.orderId)
       if (idx >= 0) orders.value[idx] = { ...orders.value[idx], ...res.data }
+      detailLoadedId.value = row.orderId
     }
   } catch {}
   detailLoading.value = false
@@ -273,7 +323,8 @@ const availableActions = computed(() => getActions(selected.value))
           </div>
           <div class="info-item">
             <div class="info-label">支付方式</div>
-            <div class="info-value">{{ selected.paymentMethod || '-' }}</div>
+            <!-- 映射成中文，并对改造前的存量值（wechat / NULL）加标注，见 script 里的注释 -->
+            <div class="info-value">{{ getPaymentMethodText(selected) }}</div>
           </div>
           <div class="info-item" v-if="selected.remark">
             <div class="info-label">备注</div>
