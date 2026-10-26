@@ -436,65 +436,223 @@ POST /api/v1/orders/{id}/pickup
 参数(body): { "pickupNo": "A001" }
 ```
 
-## 九、评价模块 `/api/v1/evaluations`
+## 九、秒杀模块 `/api/v1/seckill`
 
-### 9.1 提交评价
+权限模型：**活动列表游客可看**（秒杀页在首页引流），活动增删改与预热归 `system_admin`，抢购归 `student`。
+
+### 9.1 活动列表（公开）
+
+```
+GET /api/v1/seckill/activities?status=1&page=1&size=20
+Headers: Authorization: <token>   （可选，带了才返回 joined）
+```
+
+```json
+{
+  "code": 200,
+  "data": {
+    "records": [{
+      "id": 1, "name": "限时特价：冒菜套餐 5 折",
+      "dishId": 3, "dishName": "冒菜套餐", "dishImage": "...", "windowId": 1,
+      "originalPrice": 18.00, "seckillPrice": 9.00,
+      "seckillStock": 50, "sold": 12, "remaining": 38,
+      "preheated": true, "joined": false,
+      "status": 1, "statusText": "进行中",
+      "startTime": "2026-07-30T11:00:00", "endTime": "2026-07-30T23:00:00",
+      "startTimeMillis": 1785380400000, "endTimeMillis": 1785423600000,
+      "serverTimeMillis": 1785381000000
+    }],
+    "total": 1, "current": 1, "size": 20
+  }
+}
+```
+
+四个字段的语义要看清，它们都不是直接从表里读出来的：
+
+- **`remaining` 优先读 Redis**（库存 key），key 不存在才回退 DB 口径 `seckillStock - sold`。所以「未预热」和「已抢光」在数值上可能同形，前端必须连 `preheated` 一起看
+- **`preheated`** = 库存 key 是否存在。预热是 `setIfAbsent` 幂等操作，一次即可，前端据此把「预热」按钮置灰
+- **`joined`** = 逐条查该用户在本次活动下的一人一单占位 key。**列表是游客可见的，所以游客请求里它恒为 `false`**——那是「不知道你是谁」，不是「你没抢过」
+- **`serverTimeMillis`** 与起止时间一起下发，是为了让前端倒计时用**服务端时钟**算差值，而不是拿浏览器的 `Date.now()` 去减（本机时钟偏几分钟，开抢就会提前或延后）
+
+### 9.2 创建活动（系统管理员）
+
+```
+POST /api/v1/seckill/activities
+Headers: Authorization: <token> (system_admin)
+
+参数: { "name": "限时特价：冒菜套餐 5 折", "dishId": 3, "seckillPrice": 9.00,
+        "seckillStock": 50, "startTime": "2026-07-30T11:00:00", "endTime": "2026-07-30T23:00:00" }
+```
+
+校验规则（任一不满足返回 `code: 500` + 具体原因）：
+
+| 规则 | 为什么 |
+|------|--------|
+| 关联菜品存在且已上架 | 下架菜品不能开活动 |
+| 秒杀价 > 0 且**低于菜品原价** | 高于原价的「秒杀」是价格欺诈 |
+| 秒杀库存 > 0 且**不超过菜品当前库存** | 秒杀单落库时仍会扣菜品库存，配额超过菜品库存 ⇒ 后抢到的人必然落库失败 |
+| 结束时间晚于开抢时间 | —— |
+
+创建后若「距开抢 ≤ 60 秒或已在窗口内」，立即预热；其余情况由定时任务兜底。
+
+### 9.3 更新活动（系统管理员）
+
+```
+PUT /api/v1/seckill/activities/{id}
+```
+
+- **未开始**：全字段可改（`sold` 由后端保留，不接受前端传入）
+- **已开始**：**只允许改名称**，价格 / 库存 / 时间一律忽略——改这几项会让 Redis 与 DB 的账对不上
+
+> 未开始的每一次编辑都会**无条件先删除 Redis 库存 key**，再按是否临近开抢决定要不要立刻重预热。
+> 因为 `preheat` 是 `setIfAbsent`，key 还在就静默跳过：配额 50 改成 100 会让 Redis 停在 50（少卖 50 份），
+> 反向改则凭空多出 50 个名额，且该不一致会持续到 key 过期（活动结束 + 1 小时），不是瞬时抖动。
+
+### 9.4 下架活动（系统管理员）
+
+```
+POST /api/v1/seckill/activities/{id}/disable
+```
+
+置 `status=0` **并且删除 Redis 库存 key**——只改 DB 不改 Redis 的话，已预热的库存照样能被抢。
+
+### 9.5 删除活动（系统管理员）
+
+```
+DELETE /api/v1/seckill/activities/{id}
+```
+
+仅「已停用」或「已结束」可删，否则返回「活动未结束，请先下架再删除」。删除时一并清理 Redis 的库存 key 与该活动全部一人一单占位 key（用 `SCAN` 游标分批删，不用会阻塞 Redis 单线程的 `KEYS`）。
+
+**历史订单不受影响**：`t_order.seckill_activity_id` 只是普通列（无外键），订单列表也不 JOIN 活动表。
+
+### 9.6 手动预热（系统管理员）
+
+```
+POST /api/v1/seckill/activities/{id}/preheat
+```
+
+把 `seckillStock - sold` 写进 Redis，TTL = 距活动结束的秒数 + 3600（多留 1 小时缓冲后自动过期，不留脏数据）。**幂等**，正常由定时任务在开抢前 60 秒自动执行，本接口供演示与压测手动触发。
+
+### 9.7 抢购（学生）
+
+```
+POST /api/v1/seckill/activities/{id}/seckill
+Headers: Authorization: <token> (student)
+
+参数: { "pickupTimeSlot": "11:30-12:00", "remark": "少放辣", "paymentMethod": "alipay" }
+```
+
+request body **可整个省略**，三项都有默认值（时段 `11:30-12:00`、备注空、支付方式 `alipay`）。
+
+```
+成功: { "code": 200, "msg": "抢购成功，订单生成中，请到「我的订单」查看并支付" }
+```
+
+失败一律是 `code: 500` + 文案，前端按文案区分即可：
+
+| 文案 | 触发条件 | 名额是否已消耗 |
+|------|----------|----------------|
+| 当前抢购人数过多，请稍后再试 | 信号量满（单机 300 并发上限），快速失败 | 否 |
+| 秒杀活动不存在 / 活动已停用 | 活动校验 | 否 |
+| 活动尚未开始 / 活动已结束 | 时间窗校验 | 否 |
+| 手慢了，套餐已抢光 | Lua 返回 `-1`，库存 ≤ 0 | 否 |
+| 每人限抢一份，您已参与过该活动 | Lua 返回 `-2`，占位 key 已存在 | 否 |
+| 系统繁忙，请稍后再试 | MQ 投递失败，**已同步回补**库存与占位 | 否（已回补） |
+
+**本接口只做预扣与投递，不建订单**——返回成功时订单还没落库。前端应引导用户去「我的订单」等结果，不要立刻跳订单详情页。
+
+#### 四个阶段
+
+```
+① 限流   Semaphore.tryAcquire()              满则快速失败，保护 DB / MQ
+② 校验   查一次 DB 拿活动状态 + 时间窗        每次抢购一次 DB 查询，是当前 p50 300ms 的大头
+③ 预扣   lua/seckill.lua 原子执行：
+           查库存 → SET 一人一单占位(NX) → DECR 库存
+         不碰 DB，毫秒级返回
+④ 削峰   投递 MQ 消息后立即返回，订单落库交给消费者慢慢做
+```
+
+`lua/seckill.lua` 的返回值约定：`>= 0` 成功且值为剩余库存；`-1` 库存不足；`-2` 已抢过；`-3` 库存 key 不存在（未预热，后端会补预热后重试一次）。
+
+#### 三处兜底回补
+
+名额一旦被 Lua 预扣，就绝不能凭空消失。三条失败路径都会调 `compensate`（`lua/compensate.lua`，`INCR 库存 + DEL 占位`）：
+
+1. **MQ 投递失败** → 同步回补，并返回「系统繁忙」
+2. **消费者落库失败** → 在消费端回补
+3. **用户取消 / 超时取消秒杀订单** → 除回补 Redis 外还要 `sold - 1`（订单创建时 `incrSold` 过）
+
+回补脚本的幂等判据是**「库存 key 与占位 key 同时存在才 INCR」**（占位 key 是名额的存根）。只查库存 key 的话，落库成功后、`ack` 前崩溃导致的消息重投会二次回补，库存变成 5→6→7。
+
+#### 一人一单有两层
+
+- **Redis 层**：`SET seckill:user:{activityId}:{userId}` NX，抢购时拦
+- **DB 层**：唯一索引 `(seckill_activity_id, user_id, seckill_active)`。`seckill_active` 是生成列——**非取消的秒杀单为 1、已取消为 NULL，NULL 不占索引槽位**，所以取消后可以再抢
+
+「取消后能重抢」靠的是回补时把占位 key 一起 `DEL`，列表接口的 `joined` 随之回到 `false`。
+
+> Redis 与 DB 的库存对账由 `task/SeckillReconcileTask` 定时巡检，三条判据只告警、**不自动修复**，详见 [README](../README.md) 与 [architecture.md](architecture.md)。
+
+## 十、评价模块 `/api/v1/evaluations`
+
+### 10.1 提交评价
 
 ```
 POST /api/v1/evaluations
 参数: { "windowId": 1, "rating": 5, "content": "非常好吃！", "orderId": 1001 }
 ```
 
-### 9.2 获取窗口评价
+### 10.2 获取窗口评价
 
 ```
 GET /api/v1/evaluations?windowId=1&page=1&size=10
 ```
 
-### 9.3 回复评价（食堂管理员）
+### 10.3 回复评价（食堂管理员）
 
 ```
 POST /api/v1/evaluations/{id}/reply
 参数(body): { "reply": "谢谢您的支持！" }
 ```
 
-### 9.4 获取可评价的订单
+### 10.4 获取可评价的订单
 
 ```
 GET /api/v1/evaluations/my-orders?windowId=1
 ```
 
-## 十、通知模块 `/api/v1/notifications`
+## 十一、通知模块 `/api/v1/notifications`
 
-### 10.1 获取通知列表
+### 11.1 获取通知列表
 
 ```
 GET /api/v1/notifications?isRead=0&page=1&size=20
 Headers: Authorization: <token>
 ```
 
-### 10.2 获取未读数量
+### 11.2 获取未读数量
 
 ```
 GET /api/v1/notifications/unread-count
 Headers: Authorization: <token>
 ```
 
-### 10.3 标记已读
+### 11.3 标记已读
 
 ```
 PUT /api/v1/notifications/{id}/read
 ```
 
-### 10.4 一键已读
+### 11.4 一键已读
 
 ```
 PUT /api/v1/notifications/read-all
 ```
 
-## 十一、数据统计模块 `/api/v1/stats`
+## 十二、数据统计模块 `/api/v1/stats`
 
-### 11.1 窗口统计（食堂管理员）
+### 12.1 窗口统计（食堂管理员）
 
 ```
 GET /api/v1/stats/window/{windowId}
@@ -503,7 +661,7 @@ Headers: Authorization: <token> (canteen_admin)
 响应: { "code": 200, "data": { "todayOrderCount": 45, "todayTotalAmount": 675.00, "pendingOrders": 5, "avgRating": 4.5, "topDishes": [{"name": "...", "sales": 30}], "timeSlotDistribution": [{"slot": "11:30-12:00", "count": 25}], "weeklyTrend": [{"date": "06-09", "count": 40}] } }
 ```
 
-### 11.2 全局统计（系统管理员）
+### 12.2 全局统计（系统管理员）
 
 ```
 GET /api/v1/stats/overview
@@ -512,7 +670,7 @@ Headers: Authorization: <token> (system_admin)
 响应: { "code": 200, "data": { "totalUsers": 1500, "totalCanteens": 3, "todayOrders": 320, "avgOrderAmount": 15.50, "windowRatingRanking": [{"windowName": "...", "avgRating": 4.8, "orderCount": 1200}], "monthlyOrderTrend": [{"date": "01", "count": 320}] } }
 ```
 
-## 十二、文件上传模块 `/api/v1/upload`
+## 十三、文件上传模块 `/api/v1/upload`
 
 ```
 POST /api/v1/upload
@@ -522,15 +680,15 @@ Content-Type: multipart/form-data
 响应: { "code": 200, "data": "https://.../uploads/xxx.png" }
 ```
 
-## 十三、WebSocket 接口
+## 十四、WebSocket 接口
 
-### 13.1 连接地址
+### 14.1 连接地址
 
 ```
 ws://localhost:8099/ws/order?token=<sa-token>
 ```
 
-### 13.2 推送消息格式
+### 14.2 推送消息格式
 
 ```json
 {
@@ -540,7 +698,7 @@ ws://localhost:8099/ws/order?token=<sa-token>
 }
 ```
 
-### 13.3 推送消息类型
+### 14.3 推送消息类型
 
 | type | 说明 |
 |------|------|
