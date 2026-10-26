@@ -22,6 +22,16 @@ public interface TDishMapper extends BaseMapper<TDish> {
     @Update("UPDATE t_dish SET stock = stock - #{quantity}, sales = sales + #{quantity} " +
             "WHERE id = #{dishId} AND stock >= #{quantity}")
     int reduceStock(@Param("dishId") Long dishId, @Param("quantity") int quantity);
+
+    /**
+     * 原子化归还库存（订单取消时回滚）
+     * <p>
+     * 必须走 SQL 自增自减，不能"查出来 +1 再整行写回"（见 TOrderServiceImpl#restoreStock 的说明）。
+     * 返回受影响的行数（菜品不存在时为 0，不抛异常）。
+     */
+    @Update("UPDATE t_dish SET stock = stock + #{quantity}, sales = sales - #{quantity} " +
+            "WHERE id = #{dishId}")
+    int restoreStock(@Param("dishId") Long dishId, @Param("quantity") int quantity);
 }
 
 

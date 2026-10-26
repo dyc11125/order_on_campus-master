@@ -49,3 +49,7 @@ application-prod.yml
 
 # 个人工作笔记（不进公开仓库）
 项目修改.md
+
+# JMeter 压测产物（原始结果 + HTML 报告，可再生，不进仓库）
+jmeter/*.jtl
+jmeter/report-*/

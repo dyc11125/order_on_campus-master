@@ -20,7 +20,7 @@
           </elementProp>
           <elementProp name="ACTIVITY_ID" elementType="Argument">
             <stringProp name="Argument.name">ACTIVITY_ID</stringProp>
-            <stringProp name="Argument.value">1</stringProp>
+            <stringProp name="Argument.value">8</stringProp>
             <stringProp name="Argument.metadata">=</stringProp>
           </elementProp>
           <elementProp name="PASSWORD" elementType="Argument">
@@ -137,12 +137,10 @@
           <hashTree/>
         </hashTree>
 
-        <!-- 3. 同步栅栏：500 线程到齐后同时开抢 -->
-        <SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="同步栅栏-同时开抢" enabled="true">
-          <stringProp name="groupSize">500</stringProp>
-          <stringProp name="timeoutInMs">120000</stringProp>
-        </SyncTimer>
-        <hashTree/>
+        <!-- 3. 同步栅栏已挪进「4-秒杀」sampler 内部：
+             放在线程组这一层会对本组每个 sampler 都生效，导致注册/登录也变成 500 请求同时打
+             （注册阶段 500 个全新 TCP 连接同时涌入会被拒，只有部分用户注册成功，
+             抢购阶段实际并发就不是 500 了）。放进 sampler 里只对秒杀生效。 -->
 
         <!-- 4. 秒杀 -->
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="4-秒杀" enabled="true">
@@ -186,6 +184,12 @@
               </elementProp>
             </collectionProp>
           </HeaderManager>
+          <hashTree/>
+          <!-- 同步栅栏：500 线程全部到齐后同时开抢（被 sampler 包含 → 只对秒杀生效） -->
+          <SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="同步栅栏-同时开抢" enabled="true">
+            <stringProp name="groupSize">500</stringProp>
+            <stringProp name="timeoutInMs">120000</stringProp>
+          </SyncTimer>
           <hashTree/>
         </hashTree>
       </hashTree>

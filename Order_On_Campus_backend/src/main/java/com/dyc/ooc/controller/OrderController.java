@@ -23,7 +23,7 @@ import java.util.Map;
 @RestController
 @Slf4j
 @RequestMapping("/api/v1/orders")
-@Tag(name = "订单管理", description = "提交订单、支付、取消、状态流转等相关接口")
+@Tag(name = "订单管理", description = "提交订单、取消、状态流转等相关接口（支付相关接口见 PaymentController）")
 public class OrderController {
 
     @Autowired
@@ -121,32 +121,35 @@ public class OrderController {
     }
 
     /**
-     * 7.4 支付订单
+     * 7.4 支付订单 —— 已删除
+     * <p>
+     * 原接口 {@code POST /orders/{id}/pay} 是「调用方说付了就付了」：只要登录、只要订单是自己的，
+     * 就能零成本把订单刷成已支付，没有任何外部支付网关参与，属于可绕过支付的越权刷单漏洞。
+     * <p>
+     * 接入支付宝沙箱后，订单状态必须由真实支付结果驱动，故<b>直接删除而不是"保留 + 加鉴权"</b>——
+     * 留一个能改订单状态的接口，无论怎么鉴权都是多余攻击面。
+     * 支付相关接口全部迁到 {@link PaymentController}（前缀 {@code /api/v1/pay}）。
      */
-    @PostMapping("/{id}/pay")
-    @Operation(summary = "支付订单", description = "对待支付订单进行模拟支付")
-    public SaResult pay(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        Long userId = StpUtil.getLoginIdAsLong();
-        String paymentMethod = body.getOrDefault("paymentMethod", "alipay");
-        try {
-            tOrderService.payOrder(id, userId, paymentMethod);
-            log.info("订单{}支付成功", id);
-            return SaResult.ok("支付成功");
-        } catch (RuntimeException e) {
-            return SaResult.error(e.getMessage());
-        }
-    }
 
     /**
      * 7.5 取消订单
+     * <p>
+     * 返回值是 boolean 而不是 void：方法内部动手前会先向支付宝确认这单是不是已经付过款了
+     * （用户付完没跳回来时，本地看还是「待支付」）。若发现其实已付款，就<b>不取消</b>、
+     * 改为补齐落库并返回 false —— 这时不能对用户说"订单已取消"。
      */
     @PostMapping("/{id}/cancel")
-    @Operation(summary = "取消订单", description = "取消订单并恢复菜品库存")
+    @Operation(summary = "取消订单", description = "取消订单并恢复菜品库存；若发现订单实际已支付则转为落库并拒绝取消")
     public SaResult cancel(@PathVariable Long id, @RequestBody Map<String, String> body) {
         Long userId = StpUtil.getLoginIdAsLong();
         String reason = body.getOrDefault("reason", "无");
         try {
-            tOrderService.cancelOrder(id, userId, reason);
+            if (!tOrderService.cancelOrder(id, userId, reason)) {
+                // 取消之前查到支付宝侧已支付成功，订单已按已支付落库，并没有真的取消。
+                // 用 409 Conflict 而不是 200：请求本身没问题，是订单当前状态不允许这个操作。
+                log.warn("用户{}尝试取消订单{}，但该订单已支付，已转为落库", userId, id);
+                return SaResult.error("该订单已支付成功，无法取消").setCode(409);
+            }
             log.info("用户{}取消订单{}，原因：{}", userId, id, reason);
             return SaResult.ok("订单已取消");
         } catch (RuntimeException e) {

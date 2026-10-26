@@ -2,7 +2,7 @@
 <jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
   <hashTree>
     <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="秒杀压测-优化前(直连DB普通下单)" enabled="true">
-      <stringProp name="TestPlan.comments">基线：同样的 500 并发打普通下单接口（DB 原子扣减），对比 Redis Lua 方案的 QPS/耗时。压测菜 dishId=27 库存 50。</stringProp>
+      <stringProp name="TestPlan.comments">基线：同样的 500 并发打普通下单接口（DB 原子扣减），对比 Redis Lua 方案的 QPS/耗时。压测菜 dishId=19（窗口 5）库存 50。</stringProp>
       <boolProp name="TestPlan.functional_mode">false</boolProp>
       <boolProp name="TestPlan.tearDown_on_shutdown">true</boolProp>
       <boolProp name="TestPlan.serialize_threadgroups">false</boolProp>
@@ -132,20 +132,18 @@
           <hashTree/>
         </hashTree>
 
-        <!-- 3. 同步栅栏：500 线程到齐后同时下单 -->
-        <SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="同步栅栏-同时下单" enabled="true">
-          <stringProp name="groupSize">500</stringProp>
-          <stringProp name="timeoutInMs">120000</stringProp>
-        </SyncTimer>
-        <hashTree/>
+        <!-- 3. 同步栅栏已挪进「4-普通下单」sampler 内部：
+             放在线程组这一层会对本组每个 sampler 都生效，导致注册/登录也变成 500 请求同时打
+             （注册阶段 500 个全新 TCP 连接同时涌入，297 个被拒，只有 203 个用户注册成功，
+             下单阶段实际并发就不是 500 了）。放进 sampler 里只对下单生效。 -->
 
-        <!-- 4. 普通下单（直连 DB 原子扣减，压测菜 dishId=27） -->
+        <!-- 4. 普通下单（直连 DB 原子扣减，压测菜 dishId=19 / 窗口 5，与秒杀同一菜品库存 50） -->
         <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="4-普通下单" enabled="true">
           <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
             <collectionProp name="Arguments.arguments">
               <elementProp name="" elementType="HTTPArgument">
                 <boolProp name="HTTPArgument.always_encode">false</boolProp>
-                <stringProp name="Argument.value">{"windowId":1,"items":[{"dishId":27,"quantity":1}],"pickupTimeSlot":"11:30-12:00","paymentMethod":"alipay"}</stringProp>
+                <stringProp name="Argument.value">{"windowId":5,"items":[{"dishId":19,"quantity":1}],"pickupTimeSlot":"11:30-12:00","paymentMethod":"alipay"}</stringProp>
                 <stringProp name="Argument.metadata">=</stringProp>
               </elementProp>
             </collectionProp>
@@ -181,6 +179,12 @@
               </elementProp>
             </collectionProp>
           </HeaderManager>
+          <hashTree/>
+          <!-- 同步栅栏：500 线程全部到齐后同时下单（被 sampler 包含 → 只对下单生效） -->
+          <SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="同步栅栏-同时下单" enabled="true">
+            <stringProp name="groupSize">500</stringProp>
+            <stringProp name="timeoutInMs">120000</stringProp>
+          </SyncTimer>
           <hashTree/>
         </hashTree>
       </hashTree>

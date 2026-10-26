@@ -19,6 +19,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * 3. 上传接口 / Druid 监控 / Swagger 文档 — 需登录
  * 4. 其余所有 API — 需登录
  * 5. 管理员操作 — 由 @SaCheckRole 注解在 Controller 层控制
+ * <p>
+ * 唯一的例外是<b>支付宝异步通知</b>（{@code /api/v1/pay/alipay/notify}）：它由支付宝的服务器
+ * 发起、身上没有我们的登录态，只能放进 {@code excludePathPatterns} 完全公开。
+ * 这类「公开但会写数据」的接口，安全性必须由<b>验签 + app_id 校验</b>承担，而不是登录态——
+ * 这也是为什么那两个校验一步都不能省（见 PaymentController.alipayNotify）。
+ * <p>
+ * 公开路径的名单统一收在 {@code excludePathPatterns} 里，不在下面的判定分支里开特例：
+ * 前者是「名单」（谁不用登录），后者是「策略」（什么要登录），分开写才能一眼审完。
  */
 @Configuration
 public class SaTokenConfig implements WebMvcConfigurer {
@@ -74,12 +82,25 @@ public class SaTokenConfig implements WebMvcConfigurer {
                 "/api/v1/auth/accounts",
                 // 忘记密码
                 "/api/v1/auth/forgot-password",
+                // 支付宝异步通知 —— 支付宝的服务器发过来的，身上没有我们的登录态，
+                // 不放行会被这里的 StpUtil.checkLogin() 直接 401 挡掉，支付结果永远进不来。
+                // 【必须写精确路径】写成 "/api/v1/pay/**" 会把同一个 Controller 下的
+                // 「发起支付」和「主动查询」一并放行——那两个接口第一步就要取登录态做
+                // 订单归属校验（validateOrderOwnership），放行等于把校验的输入抽掉。
+                // 本接口不靠登录态保证安全，靠的是验签 + app_id 校验（见 PaymentController.alipayNotify）
+                "/api/v1/pay/alipay/notify",
                 // 前端 SPA 路由（由 Vue Router 处理鉴权）
+                // 注：这组路径其实一个判定分支都不命中——本拦截器的 body 只检查
+                // /druid/、/swagger-ui/、/v3/api-docs、/docs 和 /api/v1/**。
+                // 列在这里是让「不拦哪些路径」这份名单保持完整、可一眼审完，
+                // 不要按"少写一个就会 401"去理解（少写不会 401，但名单会变得不可信）。
                 "/", "/login", "/cart", "/profile", "/seckill",
                 "/orders", "/orders/**",
                 "/canteen/**",
                 "/admin", "/admin/**",
                 "/system", "/system/**",
+                // 支付宝支付回跳页：alipay.return_url 的落点，浏览器付完款会被 302 到这里
+                "/pay/result",
                 // 上传后的静态资源（直接访问 /uploads/xxx.png）
                 "/uploads/**",
                 // Spring Boot 默认静态资源

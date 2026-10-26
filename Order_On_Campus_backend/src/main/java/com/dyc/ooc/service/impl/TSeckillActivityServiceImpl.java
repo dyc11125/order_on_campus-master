@@ -152,7 +152,20 @@ public class TSeckillActivityServiceImpl extends ServiceImpl<TSeckillActivityMap
         update.setSold(old.getSold());
         validateActivity(update);
         updateById(update);
-        // 若改后临近开抢 → 重预热（幂等 setIfAbsent，key 已存在则跳过）
+        // 未开始的每一次编辑，都让 Redis 里可能存在的旧库存值作废 —— 无条件删掉 key，再按「是否临近开抢」
+        // 决定要不要立刻重预热。preheat 是 setIfAbsent（幂等），key 还在就会<b>静默跳过</b>，
+        // 而这次编辑改的正是「库存/价格/时间」，旧 key 里的库存值已经作废：
+        // 配额 50 改成 100 ⇒ Redis 停在 50，少卖 50 份；反向 100 改成 50 ⇒ 多出 50 个名额。
+        // 不一致会一直持续到 key 过期（活动结束 + 1h），不是瞬时抖动。
+        //
+        // ⚠️ 删 key 必须放在 if 外面。只删「临近开抢」那一支会漏掉一类编辑：把开始时间往后挪的活动
+        // 会走出这一支（如「50 份已预热 → 管理员把开抢推到 2 小时后、顺手改成 20 份」），
+        // 旧 key 会原封不动留在 Redis 里，而 preheatUpcoming 的 setIfAbsent 同样跳过它 ⇒ 陈旧值留到活动结束。
+        // 这条路径是 2026-07-30 实测时被巡检判据 A 抓出来的（R=50 / S=20 / D=-30，level=HIGH）。
+        //
+        // 为什么删 key 是安全的：活动未开始时 doSeckill 会被 startTime 校验拦下（「活动尚未开始」），
+        // 不可能有人抢到 ⇒ 占位 key 数 P 必为 0 ⇒ 删掉库存 key 不会丢任何人的名额。
+        stringRedisTemplate.delete(STOCK_KEY_PREFIX + id);
         LocalDateTime now = LocalDateTime.now();
         if (now.isAfter(update.getStartTime().minusSeconds(60)) && now.isBefore(update.getEndTime())) {
             preheat(id);
@@ -194,10 +207,17 @@ public class TSeckillActivityServiceImpl extends ServiceImpl<TSeckillActivityMap
     }
 
     /**
-     * 按 pattern 渐进式删除 key：用 SCAN 游标分批遍历替代 KEYS——
+     * 按 pattern 渐进式扫描 key：用 SCAN 游标分批遍历替代 KEYS——
      * KEYS 会一次性遍历整个 keyspace 阻塞 Redis 单线程（生产事故常客），SCAN 每次少量返回不阻塞
+     * <p>
+     * ⚠️ 用 Set 收集不是为了顺手去重，而是必需的：<b>SCAN 不保证不重复返回</b>——遍历期间
+     * 哈希表发生 rehash 时，同一个 key 可能被返回多次。不去重的话 size 会把真实数量数多。
+     * <p>
+     * ⚠️ 同时也<b>没有快照语义</b>：遍历期间新增/删除的 key 返回与否不确定。所以调用方若拿
+     * 这个数量去和一个「不同时刻读到的值」做等式比较，必须先确认那个值在遍历期间没变过
+     * （见 SeckillReconcileTask 判据 A 的前后双读）。
      */
-    private long deleteKeysByPattern(String pattern) {
+    private Set<String> scanKeys(String pattern) {
         Set<String> keys = new HashSet<>();
         stringRedisTemplate.execute((RedisCallback<Void>) connection -> {
             ScanOptions options = ScanOptions.scanOptions().match(pattern).count(200).build();
@@ -208,10 +228,23 @@ public class TSeckillActivityServiceImpl extends ServiceImpl<TSeckillActivityMap
             }
             return null;
         });
+        return keys;
+    }
+
+    /**
+     * 按 pattern 渐进式删除 key
+     */
+    private long deleteKeysByPattern(String pattern) {
+        Set<String> keys = scanKeys(pattern);
         if (!keys.isEmpty()) {
             stringRedisTemplate.delete(keys);
         }
         return keys.size();
+    }
+
+    @Override
+    public long countPlaceholderKeys(Long activityId) {
+        return scanKeys(USER_KEY_PREFIX + activityId + ":*").size();
     }
 
     /**

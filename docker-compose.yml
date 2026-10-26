@@ -86,6 +86,13 @@ services:
       SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
       # 上传文件目录
       UPLOAD_DIR: /app/uploads
+      # 支付宝沙箱：密钥由宿主机 .env 透传，未配置时后端照常启动
+      ALIPAY_APP_ID: ${ALIPAY_APP_ID:-}
+      ALIPAY_PRIVATE_KEY: ${ALIPAY_PRIVATE_KEY:-}
+      ALIPAY_PUBLIC_KEY: ${ALIPAY_PUBLIC_KEY:-}
+      ALIPAY_GATEWAY_URL: ${ALIPAY_GATEWAY_URL:-https://openapi-sandbox.dl.alipaydev.com/gateway.do}
+      ALIPAY_NOTIFY_URL: ${ALIPAY_NOTIFY_URL:-}
+      ALIPAY_RETURN_URL: ${ALIPAY_RETURN_URL:-http://localhost:8099/pay/result}
       # 日志级别
       LOGGING_LEVEL_COM_DYC_OOC: info
       # 生产环境关闭 Swagger 文档和 Druid 监控

@@ -2,12 +2,42 @@ server:
   port: 8099
   servlet:
     context-path: /
+  # 压测用：Tomcat 默认 max-threads=200 + accept-count=100，500 并发瞬时涌入会把多余连接
+  # 直接拒掉（Connection refused），测不出应用层（DB/Redis）的真实差异
+  tomcat:
+    threads:
+      max: 500
+      min-spare: 20
+    accept-count: 500
+    max-connections: 8192
   compression:
     enabled: true
     mime-types: text/html,text/xml,text/plain,text/css,text/javascript,application/javascript,application/json,image/svg+xml
     min-response-size: 1024
 
 spring:
+  # ============ 导入项目根目录的 .env ============
+  # Spring Boot 原生**不读** .env 文件（那是 docker-compose 的语法）。不显式导入的话，
+  # 从 IDEA 启动时这个文件根本没人读——症状是「明明填了密钥，接口还提示未配置」，
+  # 而且极难往配置上想（因为 docker-compose 那条路是好的）。
+  #
+  # [.properties] 是格式提示：告诉 Spring「这文件虽然叫 .env，请按 properties 解析」，
+  # 而 KEY=value 恰好就是 properties 语法，所以现成的 .env 不用改格式、不用加引号。
+  #
+  # 三条相对路径是因为**相对路径相对的是「启动时的工作目录」**，而工作目录随启动方式变化。
+  # 注意仓库结构是套娃的：IDEA 的项目根在 d:\IDEA\order_on_campus-master\（.idea 在那里），
+  # 仓库根在再下一层 order_on_campus-master\。IDEA 的运行配置没有指定工作目录，
+  # 用的默认值——实测它会落在外层，所以必须有第三条。
+  #   仓库根启动（命令行 / 多数 IDE）      → ./.env
+  #   后端模块目录启动（mvn spring-boot:run）→ ../.env
+  #   IDEA 项目根 = 仓库的上一层            → ./order_on_campus-master/.env
+  # optional: 表示找不到不算错（docker 容器里就没有），只是这一条不生效而已。
+  config:
+    import:
+      - optional:file:./.env[.properties]
+      - optional:file:../.env[.properties]
+      - optional:file:./order_on_campus-master/.env[.properties]
+
   web:
     resources:
       static-locations: classpath:/static/
@@ -139,6 +169,25 @@ websocket:
   heartbeat-interval: 30000
   max-reconnect: 5
   reconnect-delay: 3000
+
+# ============ 支付宝沙箱支付 ============
+# 三要素（APPID / 应用私钥 / 支付宝公钥）任意缺失时后端仍正常启动，
+# 只是支付接口返回「支付宝未配置」，不影响其余功能。
+# 沙箱网关与生产网关不同，默认值已指向沙箱；上线切生产只需改 ALIPAY_GATEWAY_URL。
+alipay:
+  app-id: ${ALIPAY_APP_ID:}
+  # 应用私钥（PKCS8，一行字符串，不要带换行）
+  private-key: ${ALIPAY_PRIVATE_KEY:}
+  # 支付宝公钥（注意：不是自己的应用公钥，是沙箱应用页面显示的那把）
+  alipay-public-key: ${ALIPAY_PUBLIC_KEY:}
+  gateway-url: ${ALIPAY_GATEWAY_URL:https://openapi-sandbox.dl.alipaydev.com/gateway.do}
+  # 异步通知地址：必须公网可达，本地 localhost 收不到（留空则不下发，由主动查询兜底）
+  notify-url: ${ALIPAY_NOTIFY_URL:}
+  # 同步回跳地址：支付完成后浏览器跳回这里
+  return-url: ${ALIPAY_RETURN_URL:http://localhost:8099/pay/result}
+  sign-type: RSA2
+  charset: UTF-8
+  format: json
 
 # ============ 上传文件存储目录 ============
 upload:

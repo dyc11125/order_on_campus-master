@@ -26,8 +26,8 @@ public interface TSeckillActivityService extends IService<TSeckillActivity> {
     TSeckillActivity createActivity(TSeckillActivity activity);
 
     /**
-     * 更新活动：未开始的活动可改全部字段（改完重预热）；
-     * 已开始的活动只允许改名称（防库存/时间账对不上）
+     * 更新活动：未开始的活动可改全部字段（改完<b>无条件删掉旧库存 key</b>，临近开抢才重预热；
+     * 否则 setIfAbsent 会跳过、把作废的旧库存值一直留在 Redis）；已开始的活动只允许改名称（防库存/时间账对不上）
      */
     TSeckillActivity updateActivity(Long id, TSeckillActivity update);
 
@@ -71,4 +71,15 @@ public interface TSeckillActivityService extends IService<TSeckillActivity> {
      * 调用时机：秒杀订单被取消（手动 / 超时）—— 创建时 incrSold 过，取消要回滚
      */
     void compensateOnCancel(Long activityId, Long userId);
+
+    /**
+     * 统计某活动的「一人一单占位 key」数量（SCAN 遍历 seckill:user:{activityId}:*）
+     * <p>
+     * 供一致性巡检使用（SeckillReconcileTask）。占位 key 的数量 = 当前「占着名额」的人数，
+     * 是「Redis 库存 vs 总额度」等式里唯一无法直接 GET 到、必须去数的量。
+     * <p>
+     * 上界：占位 key 数 ≤ 秒杀配额。因为 seckill.lua 在库存 ≤ 0 时直接返回失败、不做 DECR，
+     * 而占位只在库存减少时增长 ⇒ R ≥ 0 ⇒ P ≤ S。所以这个 SCAN 不会扫出成千上万个 key。
+     */
+    long countPlaceholderKeys(Long activityId);
 }

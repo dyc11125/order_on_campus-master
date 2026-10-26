@@ -4,19 +4,26 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.dyc.ooc.mapper.TOrderMapper">
 
+    <!-- 说明：本文件的 resultMap / Base_Column_List 由 MyBatis Generator 生成，
+         全项目没有任何 Java 代码或其它 XML 引用它们（TOrderMapper 接口是空的 BaseMapper<T>，
+         实际增删改查全部由 MyBatis-Plus 依据实体类注解完成）。
+         维护它的唯一目的是「与实体类保持一致」——生成器产物过时属于文档性债务。 -->
     <resultMap id="BaseResultMap" type="com.dyc.ooc.domain.pojo.TOrder">
             <id property="id" column="id" />
             <result property="orderNo" column="order_no" />
             <result property="userId" column="user_id" />
             <result property="windowId" column="window_id" />
+            <result property="seckillActivityId" column="seckill_activity_id" />
             <result property="pickupNo" column="pickup_no" />
             <result property="pickupTimeSlot" column="pickup_time_slot" />
             <result property="status" column="status" />
             <result property="totalAmount" column="total_amount" />
             <result property="paymentMethod" column="payment_method" />
+            <result property="alipayTradeNo" column="alipay_trade_no" />
             <result property="remark" column="remark" />
             <result property="createTime" column="create_time" />
             <result property="payTime" column="pay_time" />
+            <result property="payExpireTime" column="pay_expire_time" />
             <result property="acceptTime" column="accept_time" />
             <result property="finishTime" column="finish_time" />
             <result property="pickupTime" column="pickup_time" />
@@ -25,9 +32,9 @@
     </resultMap>
 
     <sql id="Base_Column_List">
-        id,order_no,user_id,window_id,pickup_no,pickup_time_slot,
-        status,total_amount,payment_method,remark,create_time,
-        pay_time,accept_time,finish_time,pickup_time,cancel_time,
+        id,order_no,user_id,window_id,seckill_activity_id,pickup_no,pickup_time_slot,
+        status,total_amount,payment_method,alipay_trade_no,remark,create_time,
+        pay_time,pay_expire_time,accept_time,finish_time,pickup_time,cancel_time,
         cancel_reason
     </sql>
 </mapper>

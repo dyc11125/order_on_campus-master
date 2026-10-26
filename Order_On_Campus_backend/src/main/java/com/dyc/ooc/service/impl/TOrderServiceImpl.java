@@ -1,9 +1,11 @@
 package com.dyc.ooc.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.dyc.ooc.domain.vo.AlipayTradeVO;
 import com.dyc.ooc.domain.vo.OrderDetailVO;
 import com.dyc.ooc.domain.vo.OrderListVO;
 import com.dyc.ooc.domain.vo.OrderSubmitVO;
@@ -11,18 +13,23 @@ import com.dyc.ooc.domain.vo.WsMessageVO;
 import com.dyc.ooc.domain.pojo.*;
 import com.dyc.ooc.mapper.*;
 import com.dyc.ooc.mq.OrderDelaySender;
+import com.dyc.ooc.service.AlipayService;
 import com.dyc.ooc.service.TNotificationService;
 import com.dyc.ooc.service.TOrderService;
 import com.dyc.ooc.service.TSeckillActivityService;
 import com.dyc.ooc.websocket.WebSocketSessionManager;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -37,6 +44,16 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
 
     @Autowired
     private TOrderMapper tOrderMapper;
+
+    /**
+     * 支付宝网关适配器
+     * <p>
+     * 这里能直接注入而不会形成循环依赖，正是因为 {@code AlipayServiceImpl} 只依赖 AlipayConfig、
+     * 不注入任何业务 Service ——「适配器只做翻译、不做编排」的设计在这里兑现：
+     * 业务侧要调 {@code closeTrade} / {@code queryTrade}，而支付宝侧不需要反过来调业务。
+     */
+    @Autowired
+    private AlipayService alipayService;
 
     @Autowired
     private TOrderDetailMapper tOrderDetailMapper;
@@ -67,6 +84,9 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
 
     @Autowired
     private WebSocketSessionManager wsSessionManager;
+
+    @Autowired
+    private StringRedisTemplate stringRedisTemplate;
 
     @Autowired(required = false)
     private OrderDelaySender orderDelaySender;
@@ -141,6 +161,36 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
     }
 
     /**
+     * 支持的支付方式白名单
+     * <p>
+     * 目前只有支付宝。微信支付需要商户号 + 企业资质，个人申请不下来——不是"暂时没做"，
+     * 是客观做不了。UI 上的微信选项与这条白名单同批删除，不留"能选但是假的"。
+     */
+    private static final String PAYMENT_METHOD_ALIPAY = "alipay";
+
+    /**
+     * 待支付窗口：下单后多久没付款就算超时。
+     * <p>
+     * 15 分钟取的是点餐场景的常规值，而不是拍脑袋定的短——它是三条线共同的结果：
+     * <ol>
+     *   <li><b>原来的 24 小时不合理</b>：饭都凉了还挂着"待支付"，而且这段时间里菜品库存
+     *       一直被这笔单占着（超时取消是要回补库存的），等于一个人挂单全窗口锁库存。</li>
+     *   <li><b>支付宝沙箱对 {@code timeout_express} 有 900 分钟（15 小时）硬上限</b>，超了直接
+     *       INVALID_PARAMETER、收银台打不开；而 {@code timeout_express} 是按订单<b>剩余</b>
+     *       时间算的（见 AlipayServiceImpl），窗口只要超过 15h，订单在最早那几个小时里必然付不了款。</li>
+     *   <li><b>必须短于支付宝侧的交易有效期</b>：超时取消时要能调 closeTrade 把那笔交易关掉。
+     *       本地取消得比支付宝自动关单早，否则用户还能在一个"本地已经不存在"的订单上继续付款。</li>
+     * </ol>
+     * ⚠️ <b>改这个值必须同步改 RabbitMQConfig.orderDelayQueue() 的 x-message-ttl</b>——
+     * 一个决定"本地几点算过期"，一个决定"几点发消息来取消"。消费端不看 payExpireTime，
+     * 只认消息到达（见 OrderTimeoutConsumer），所以两者错开就会出现订单卡在待支付、
+     * 或用户还能付款就被提前取消。两处都写成硬编码是<b>有意的</b>：
+     * x-message-ttl 是队列属性，队列已存在就不会重建，做成配置项改了不生效，
+     * 反而会让人以为改成功了——宁可让它改不动得很显眼。
+     */
+    private static final long PAY_TIMEOUT_MILLIS = 15 * 60 * 1000L;
+
+    /**
      * 创建单个订单（内部复用方法，普通下单与秒杀下单共用）
      * @param clearCart 是否单独清空购物车（batchSubmit统一清空，submitOrder各自清空）
      * @param seckillActivityId 秒杀活动ID（普通订单传 null）
@@ -149,6 +199,23 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
     private OrderSubmitVO createOrder(Long userId, Long windowId, List<Map<String, Object>> items,
                                        String pickupTimeSlot, String remark, String paymentMethod,
                                        boolean clearCart, Long seckillActivityId, BigDecimal seckillPrice) {
+        // ========== 支付方式白名单：只认 alipay，其余（含 null / 空串 / wechat）一律拒绝 ==========
+        //
+        // 为什么卡在这里而不是各个 Controller：普通下单、批量拆单、秒杀 MQ 落库三条路
+        // 最终都汇到 createOrder。设一道卡就够；散在三个入口各写一遍，早晚漂移。
+        //
+        // 为什么"报错"而不是"静默改成 alipay"：这个值由客户端传入，决定订单绑到哪条支付通道。
+        // 客户端传来的值应当被**校验**、不该被**悄悄纠正**——静默兜底会把前端的 bug 变成不可见的
+        // （UI 上早就不提供微信了，但代码某个角落还在传 wechat，你永远不会知道），
+        // 而且将来真接入第二条通道时，被静默路由过去的订单就是资损。
+        // 秒杀那条路上抛异常会触发回补（释放 Redis 库存 + 一人一单占位）——正是这里想要的结果。
+        //
+        // 边界：本校验只管"新增"。库里还留着改造前写进去的 8 行 wechat 与 2 行 NULL，
+        // 那是白名单生效之前的存量，不回填（也不该回填——那是改写历史，不是修 bug）。
+        if (paymentMethod == null || !PAYMENT_METHOD_ALIPAY.equals(paymentMethod.trim())) {
+            throw new RuntimeException("不支持的支付方式：" + paymentMethod);
+        }
+
         BigDecimal totalAmount = BigDecimal.ZERO;
         List<TOrderDetail> orderDetails = new ArrayList<>();
 
@@ -200,11 +267,13 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
         order.setPickupTimeSlot(pickupTimeSlot);
         order.setStatus(0);
         order.setTotalAmount(totalAmount);
-        order.setPaymentMethod(paymentMethod);
+        // 写常量而不是原样透传入参：上面白名单用的 trim() 允许带空格，写库统一成规范值，
+        // 免得库里同时存在 "alipay" 和 " alipay" 两个"看起来一样"的值
+        order.setPaymentMethod(PAYMENT_METHOD_ALIPAY);
         order.setRemark(remark);
         Date now = new Date();
         order.setCreateTime(now);
-        order.setPayExpireTime(new Date(now.getTime() + 24 * 60 * 60 * 1000L));
+        order.setPayExpireTime(new Date(now.getTime() + PAY_TIMEOUT_MILLIS));
         tOrderMapper.insert(order);
 
         for (TOrderDetail detail : orderDetails) {
@@ -336,36 +405,155 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
     }
 
     @Override
-    @Transactional
-    public void payOrder(Long orderId, Long userId, String paymentMethod) {
-        TOrder order = validateOrderOwnership(orderId, userId);
-        if (order.getStatus() != 0) {
-            throw new RuntimeException("订单状态不允许支付，当前状态：" + getStatusText(order.getStatus()));
-        }
-        if (order.getPayExpireTime() != null && order.getPayExpireTime().before(new Date())) {
-            throw new RuntimeException("支付已过期，请重新下单");
-        }
-        order.setStatus(1);
-        order.setPaymentMethod(paymentMethod);
-        order.setPayTime(new Date());
-        tOrderMapper.updateById(order);
+    public TOrder getByOrderNo(String orderNo) {
+        LambdaQueryWrapper<TOrder> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(TOrder::getOrderNo, orderNo);
+        return tOrderMapper.selectOne(wrapper);
+    }
 
-        // 支付成功后通知管理员
+    /**
+     * 为什么是 REQUIRES_NEW 而不是默认的 REQUIRED
+     * <p>
+     * 这个方法现在有两个调用方处在<b>别人开好的事务里</b>：取消订单（cancelOrder）和
+     * MQ 超时消费者（handleOrderTimeout），后者本身带 {@code @Transactional}。
+     * <p>
+     * 如果是 REQUIRED，内层方法一旦抛异常（比如金额对不上），Spring 会把<b>外层事务</b>
+     * 标记成 rollback-only。外层再用 try-catch 把异常吞掉也没用——提交时照样抛
+     * {@code UnexpectedRollbackException}，而且异常发生在方法返回之后，堆栈里看不到
+     * 真正的原因，属于典型"莫名其妙回滚"的疑难 bug。
+     * <p>
+     * 换成 REQUIRES_NEW 后，支付落库自成一个独立事务：成了就落，败了只回滚自己，
+     * 外层照常提交或回滚，互不牵连。语义上也更对——<b>支付结果是资金事实的记账，
+     * 不该被任何外层业务流程的成败连带回滚</b>。
+     * <p>
+     * 代价：嵌套期间会多占用一个数据库连接（外层挂起、内层新开）。
+     * 本项目超时取消的并发量远达不到连接池上限（Druid max-active=20），可以接受。
+     */
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean markPaidByAlipay(Long orderId, String alipayTradeNo, String totalAmount) {
+        TOrder order = tOrderMapper.selectById(orderId);
+        if (order == null) {
+            throw new RuntimeException("订单不存在");
+        }
+
+        // ========== 1. 金额校验：先立规矩再动手 ==========
+        // 验签通过只证明「这条通知确实来自支付宝」，不证明「金额对得上」。
+        // 少了这一步，本地订单金额一旦被改错，就会按错误的金额发货。
+        // 比较一律用 BigDecimal.compareTo：
+        //   不用 equals —— BigDecimal("1.0").equals(BigDecimal("1.00")) 是 false（精度参与比较）
+        //   不用 double —— 0.1 + 0.2 != 0.3 在钱的场景里是真会出事的
+        BigDecimal paid;
+        try {
+            paid = new BigDecimal(totalAmount);
+        } catch (NumberFormatException | NullPointerException e) {
+            throw new RuntimeException("支付宝返回的支付金额格式非法：" + totalAmount);
+        }
+        if (order.getTotalAmount() == null || paid.compareTo(order.getTotalAmount()) != 0) {
+            // 金额不一致属于必须人工介入的异常，不能静默放过：
+            // 抛出去让调用方回 failure，支付宝会按 4m/10m/… 重试 25 小时，给排查留出时间窗口。
+            throw new RuntimeException(String.format("支付金额与订单金额不一致，拒绝落库：订单 %s 应付 %s，实付 %s",
+                    order.getOrderNo(), order.getTotalAmount(), totalAmount));
+        }
+
+        // ========== 2. 已取消订单收到支付成功：只告警、不落库 ==========
+        // 走到这里说明「关单没拦住」——取消时调 alipay.trade.close 失败被吞掉了（见 AlipayServiceImpl.closeTrade）。
+        // 拒绝落库是对的：订单已取消、库存也已回补，再标成已支付等于凭空发货。
+        // 但钱确实被收了，必须留下可追查的痕迹，人工去支付宝商家后台按 out_trade_no 原路退款。
+        if (order.getStatus() == 4) {
+            log.error("[Alipay] 异常：订单已取消，却收到支付成功结果！orderNo={} tradeNo={} 实付={} 需人工确认退款",
+                    order.getOrderNo(), alipayTradeNo, totalAmount);
+            return false;
+        }
+
+        // ========== 3. 幂等落库：靠数据库条件更新，而不是"先查后改" ==========
+        // 异步通知与主动查询会并发到达，同一条支付结果可能被处理多次；
+        // 支付宝在没收到 success 时也会按 4m/10m/… 重试 25 小时。
+        // 写成 UPDATE … WHERE id=? AND status=0，把"是否该处理"交给数据库原子判定：
+        // 先查(status==0)再改的写法在并发下两个线程都能通过检查，会重复推送、重复通知管理员。
+        LambdaUpdateWrapper<TOrder> updateWrapper = new LambdaUpdateWrapper<>();
+        updateWrapper.eq(TOrder::getId, orderId)
+                .eq(TOrder::getStatus, 0)
+                .set(TOrder::getStatus, 1)
+                .set(TOrder::getPaymentMethod, "alipay")
+                .set(TOrder::getAlipayTradeNo, alipayTradeNo)
+                .set(TOrder::getPayTime, new Date());
+        int updated = tOrderMapper.update(null, updateWrapper);
+        if (updated == 0) {
+            // 没更新到行 = 状态已经不是 0 了，另一个入口抢先落库（或订单刚被取消），本次幂等命中
+            log.info("[Alipay] 幂等命中，跳过落库 orderNo={} tradeNo={}", order.getOrderNo(), alipayTradeNo);
+            return false;
+        }
+
+        // 内存里的 order 还是旧状态，同步一下供下面的推送使用，避免推送里带着 status=0
+        order.setStatus(1);
+        order.setPaymentMethod("alipay");
+        order.setAlipayTradeNo(alipayTradeNo);
+        order.setPayTime(new Date());
+
+        // ========== 4. 通知管理员（与原先"下单即支付"时的推送保持一致）==========
+        // 已知取舍：这条推送在事务提交之前发出，若提交失败，管理员会收到一条"并不存在"的新订单提示。
+        // 严格做法是用 TransactionSynchronization#afterCommit 挪到提交之后——
+        // 本项目沿用既有代码的写法（原 payOrder 也是这个顺序），登记为已知优化点。
         TWindow win = tWindowMapper.selectById(order.getWindowId());
         String winName = win != null ? win.getName() : "窗口";
-        TUser payer = tUserMapper.selectById(userId);
+        TUser payer = tUserMapper.selectById(order.getUserId());
         String payerName = payer != null ? payer.getUsername() : "学生";
         pushToAdmin(order, "NEW_ORDER", "新订单",
             "收到新订单：" + payerName + " 在" + winName + "下单 ¥" + order.getTotalAmount() + "，取餐号 " + order.getPickupNo());
+
+        log.info("[Alipay] 支付落库成功 orderNo={} tradeNo={} 实付={}", order.getOrderNo(), alipayTradeNo, totalAmount);
+        return true;
     }
 
     @Override
     @Transactional
-    public void cancelOrder(Long orderId, Long userId, String reason) {
+    public boolean cancelOrder(Long orderId, Long userId, String reason) {
         TOrder order = validateOrderOwnership(orderId, userId);
         if (order.getStatus() == 3 || order.getStatus() == 4) {
             throw new RuntimeException("订单状态不允许取消，当前状态：" + getStatusText(order.getStatus()));
         }
+
+        // ========== 补单检查：取消是不可逆的，动手前先确认这单没付过 ==========
+        // 场景：用户在收银台付完款，但既没跳回来（主动查询没被触发）、异步通知也到不了
+        // （本地 localhost 收不到），本地看状态仍是「待支付」。直接取消 = 钱收了、单没了。
+        // 所以这里先反向问一次支付宝。
+        AlipayTradeVO trade = null;
+        boolean queried = false;
+        try {
+            trade = alipayService.queryTrade(order.getOrderNo());
+            queried = true;
+        } catch (Exception e) {
+            // 查询失败（网络不通等）时按"未支付"继续取消，已知取舍：
+            // 订单卡死在待支付是确定性的损害（MQ 消息已 ack、不会重试，订单会永远躺着），
+            // 而"付了却被取消"是概率性的、且还有日志可追。
+            // 严格做法是不取消、让消息重回队列重试，但要额外设计重试上限防止打爆队列。
+            log.error("[Order] 取消前查询支付宝失败，按未支付处理继续取消 orderNo={}", order.getOrderNo(), e);
+        }
+
+        if (queried && trade.isPaid()) {
+            // 订单其实已经付过了 → 不取消，改为补齐落库。
+            // 注意这里是**正常返回**而不是抛异常：落库动作要和本事务一起提交，
+            // 抛出去会把刚落库的支付记录一并回滚掉，反而把账丢了。
+            //
+            // 另外这里是**类内自调用**，不经过 Spring 事务代理，所以 markPaidByAlipay 上的
+            // REQUIRES_NEW 在这一处不生效，它会跟着本方法的事务一起提交。这里是刻意的：
+            // 落库是取消流程的最后一步，紧接着就 return，两者同生共死最省事；
+            // 真正需要独立事务的是 MQ 消费者那条路径（见类内说明）。
+            // 若将来在本调用之后还要写别的库，就得改成注入自身代理或拆到独立 Bean。
+            markPaidByAlipay(order.getId(), trade.getTradeNo(), trade.getTotalAmount());
+            log.warn("[Order] 订单实际已支付，取消请求已转为落库 orderNo={} tradeNo={}",
+                    order.getOrderNo(), trade.getTradeNo());
+            return false;
+        }
+
+        // 关掉支付宝侧的交易，否则本地取消了、用户还能在收银台继续付。
+        // 交易不存在时不必调（订单从未发起过支付，close 必然返回 ACQ.TRADE_NOT_EXIST，白跑一趟）；
+        // 查询失败时则调一次做尽力而为的兜底。
+        if (!queried || trade.isExists()) {
+            alipayService.closeTrade(order.getOrderNo());
+        }
+
         // 恢复库存
         restoreStock(orderId);
         // 秒杀订单取消 → 回补 Redis 库存 + 释放一人一单占位 + DB 已售 -1（取消专用回补）
@@ -383,6 +571,7 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
         String cancelStudentName = cancelUser != null ? cancelUser.getUsername() : "学生";
         pushToAdmin(order, "ORDER_CANCELLED", "订单已取消",
             cancelStudentName + " 取消了订单 " + order.getOrderNo() + "，原因：" + (reason != null ? reason : "无"));
+        return true;
     }
 
     @Override
@@ -677,31 +866,62 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
 
     /**
      * 生成订单编号：yyyyMMdd + 4位自增序号
+     * <p>
+     * 序号走 Redis INCR 原子发号。原先取「当天订单 count + 1」，500 并发下各线程查到的
+     * count 一样 → 生成同一个订单号 → 撞 order_no 唯一索引 → 整单回滚（压测 500 个下单只落库 6 单）。
      */
     private String generateOrderNo() {
         String today = new SimpleDateFormat("yyyyMMdd").format(new Date());
-        LambdaQueryWrapper<TOrder> wrapper = new LambdaQueryWrapper<>();
-        wrapper.apply("DATE(create_time) = CURDATE()");
-        long count = tOrderMapper.selectCount(wrapper);
-        return today + String.format("%04d", count + 1);
+        long seq = nextSeq("order:no:seq:" + today, () -> {
+            LambdaQueryWrapper<TOrder> wrapper = new LambdaQueryWrapper<>();
+            wrapper.apply("DATE(create_time) = CURDATE()");
+            return tOrderMapper.selectCount(wrapper);
+        });
+        return today + String.format("%04d", seq);
     }
 
     /**
      * 生成取餐号：按窗口当日自增 A001, B001...
+     * <p>
+     * 序号同样走 Redis INCR——原先按窗口 count + 1 生成，并发下会给两个订单发同一个取餐号。
      */
     private String generatePickupNo(Long windowId) {
-        LambdaQueryWrapper<TOrder> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(TOrder::getWindowId, windowId);
-        wrapper.apply("DATE(create_time) = CURDATE()");
-        long count = tOrderMapper.selectCount(wrapper);
+        String today = new SimpleDateFormat("yyyyMMdd").format(new Date());
+        long seq = nextSeq("pickup:no:seq:" + today + ":" + windowId, () -> {
+            LambdaQueryWrapper<TOrder> wrapper = new LambdaQueryWrapper<>();
+            wrapper.eq(TOrder::getWindowId, windowId);
+            wrapper.apply("DATE(create_time) = CURDATE()");
+            return tOrderMapper.selectCount(wrapper);
+        });
         char prefix = (char) ('A' + (windowId - 1) % 26);
-        return prefix + String.format("%03d", count + 1);
+        return prefix + String.format("%03d", seq);
+    }
+
+    /**
+     * 取当日自增序号：Redis INCR 原子递增，并发下每条都是唯一值。
+     * <p>
+     * key 当天首次出现时用 baseSupplier（DB 里当天已有的订单数）做种，SETNX 保证只有一个线程
+     * 能写成功——这样 Redis 重启丢 key 后从 DB 现有数量往后接着发，不会退回已用过的号段。
+     */
+    private long nextSeq(String key, Supplier<Long> baseSupplier) {
+        if (!Boolean.TRUE.equals(stringRedisTemplate.hasKey(key))) {
+            stringRedisTemplate.opsForValue().setIfAbsent(key, String.valueOf(baseSupplier.get()), 2, TimeUnit.DAYS);
+        }
+        Long seq = stringRedisTemplate.opsForValue().increment(key);
+        if (seq == null) {
+            throw new RuntimeException("订单号发号失败：Redis 未返回序号");
+        }
+        return seq;
     }
 
     /**
      * 验证订单归属
+     * <p>
+     * 对外暴露的原因：{@code PaymentController} 发起支付、主动查询状态之前必须过这一关，
+     * 否则任何登录用户拿别人的订单号就能拉起支付、查到别人的订单状态。
      */
-    private TOrder validateOrderOwnership(Long orderId, Long userId) {
+    @Override
+    public TOrder validateOrderOwnership(Long orderId, Long userId) {
         TOrder order = tOrderMapper.selectById(orderId);
         if (order == null) {
             throw new RuntimeException("订单不存在");
@@ -714,18 +934,26 @@ public class TOrderServiceImpl extends ServiceImpl<TOrderMapper, TOrder>
 
     /**
      * 取消订单时恢复库存
+     * <p>
+     * ⚠️ 必须走原子 SQL（tDishMapper.restoreStock），不能"查出来 +1 再整行写回"。
+     * <p>
+     * 原先的写法（selectById → setStock(stock+qty) → updateById）在并发取消同一菜品时会<b>丢更新</b>：
+     * cancelOrder 上有 @Transactional，而 MySQL REPEATABLE READ 的 ReadView 在<b>事务第一次快照读</b>时
+     * 就固定了（cancelOrder 的第一行 validateOrderOwnership 就是），之后还要经过两次支付宝 HTTP
+     * （queryTrade + closeTrade，约 0.8s）才走到这里；所以这里 selectById 读到的往往是
+     * <b>事务开始那一刻的库存快照</b>，而 updateById 写的是 Java 里算好的<b>字面量</b>（盲写），
+     * 两个并发事务各自写回"自己快照 +1"，后写的那个把先提交的直接覆盖掉 ⇒ 100% 丢一次 +1。
+     * 丢更新的窗口是<b>整个事务时长</b>，不是 select 与 update 之间的那几毫秒。
+     * <p>
+     * 对照组就是隔壁扣库存的 reduceStock —— 那条早就是 SQL 原子条件更新，一好一坏刚好互为参照。
+     * 2026-07-30 对照实验：5 轮、每轮 2 笔并发取消同一菜品，5/5 轮只涨 +1（修复前），修复后 5/5 涨 +2。
      */
     private void restoreStock(Long orderId) {
         LambdaQueryWrapper<TOrderDetail> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(TOrderDetail::getOrderId, orderId);
         List<TOrderDetail> details = tOrderDetailMapper.selectList(wrapper);
         for (TOrderDetail detail : details) {
-            TDish dish = tDishMapper.selectById(detail.getDishId());
-            if (dish != null) {
-                dish.setStock(dish.getStock() + detail.getQuantity());
-                dish.setSales(dish.getSales() - detail.getQuantity());
-                tDishMapper.updateById(dish);
-            }
+            tDishMapper.restoreStock(detail.getDishId(), detail.getQuantity());
         }
     }
 
