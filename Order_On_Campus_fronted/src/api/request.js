@@ -29,7 +29,7 @@ request.interceptors.request.use(config => {
 // Response interceptor: unwrap data, handle auth errors, auto-toast
 request.interceptors.response.use(
   res => {
-    if (res.data.code === 401 || res.data.code === 403) {
+    if (res.data.code === 401) {
       // 只有之前有 token 才视为登录过期跳转；游客直接拒绝即可
       const hadToken = localStorage.getItem('token')
       if (hadToken && hadToken !== 'undefined' && hadToken !== 'null') {
@@ -40,6 +40,8 @@ request.interceptors.response.use(
       }
       return Promise.reject(new Error(res.data.msg || '请先登录'))
     }
+    // 403 是业务权限不足（如食安投诉仅平台可判定），不是登录过期：
+    // 不登出，继续走下面的统一提示，调用方可以拿到 code=403 的响应。
     // Attach backend msg as meta for convenience
     if (res.data.msg) {
       res.data._msg = res.data.msg
@@ -56,7 +58,7 @@ request.interceptors.response.use(
     return res.data
   },
   err => {
-    if (err.response?.status === 401 || err.response?.status === 403) {
+    if (err.response?.status === 401) {
       // 只有之前有 token 才视为登录过期跳转
       const hadToken = localStorage.getItem('token')
       if (hadToken && hadToken !== 'undefined' && hadToken !== 'null') {
