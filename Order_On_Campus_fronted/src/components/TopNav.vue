@@ -5,7 +5,7 @@ import { useCartStore } from '@/store/cart'
 import { useNotificationStore } from '@/store/notification'
 import { NButton, NBadge, NIcon, NTag, NText, NPopconfirm } from 'naive-ui'
 import {
-  HomeOutline, CartOutline, FastFoodOutline,
+  HomeOutline, CartOutline, FastFoodOutline, TrophyOutline,
   NotificationsOutline, LogOutOutline, SunnyOutline, MoonOutline,
   PersonOutline,
 } from '@vicons/ionicons5'
@@ -24,6 +24,7 @@ const props = defineProps({
 
 const navItems = [
   { label: '食堂浏览', key: '/', icon: HomeOutline },
+  { label: '本周榜单', key: '/rankings', icon: TrophyOutline },
   { label: '购物车', key: '/cart', icon: CartOutline },
   { label: '我的订单', key: '/orders', icon: FastFoodOutline },
 ]

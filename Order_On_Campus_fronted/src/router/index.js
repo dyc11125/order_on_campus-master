@@ -10,6 +10,7 @@ const routes = [
   { path: '/', name: 'Home', component: () => import('@/views/student/CanteenList.vue'), meta: { guest: true } },
   { path: '/canteen/:id', name: 'CanteenMenu', component: () => import('@/views/student/MenuView.vue'), meta: { guest: true } },
   { path: '/seckill', name: 'Seckill', component: () => import('@/views/student/Seckill.vue'), meta: { guest: true } },
+  { path: '/rankings', name: 'Rankings', component: () => import('@/views/student/RankingView.vue'), meta: { guest: true } },
   { path: '/profile', name: 'Profile', component: () => import('@/views/Profile.vue'), meta: { guest: true } },
 
   // Student（需登录才能下单、查看订单）

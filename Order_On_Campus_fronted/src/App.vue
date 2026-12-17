@@ -23,7 +23,7 @@ const sidebarOpen = ref(false)
 const isStudentRoute = computed(() => {
   if (!user.isLoggedIn) {
     // 未登录但访问的是公开页面 → 也显示学生布局（带顶部导航）
-    const publicPages = ['/', '/canteen/', '/profile']
+    const publicPages = ['/', '/canteen/', '/profile', '/rankings']
     return publicPages.some(p => route.path === p || route.path.startsWith(p))
   }
   return user.isStudent

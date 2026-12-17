@@ -1,10 +1,10 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { canteenApi } from '@/api/canteen'
+import { canteenApi, windowApi } from '@/api/canteen'
 import { seckillApi } from '@/api/seckill'
 import { NSkeleton, NCard, NIcon, NTag, NEmpty, NText, NButton } from 'naive-ui'
-import { LocationOutline, ChevronForwardOutline, ChevronBackOutline, FlashOutline } from '@vicons/ionicons5'
+import { LocationOutline, ChevronForwardOutline, ChevronBackOutline, FlashOutline, StarOutline } from '@vicons/ionicons5'
 
 const slides = ['/images/canteen-1.jpg', '/images/canteen-2.jpg', '/images/canteen-3.jpg']
 const currentSlide = ref(0)
@@ -27,6 +27,35 @@ onMounted(async () => {
   try { const res = await canteenApi.list({ status: 1 }); canteens.value = res.data.records || [] } catch {}
   finally { loading.value = false }
 })
+
+// ========== 食堂卡片分数徽标：取所有档口的最新评分，按食堂求均值 ==========
+const canteenScores = ref({})
+
+async function fetchCanteenScores() {
+  try {
+    const res = await windowApi.list({})
+    const grouped = {}
+    for (const w of res.data || []) {
+      if (w.score == null || w.canteenId == null) continue
+      const g = grouped[w.canteenId] || (grouped[w.canteenId] = { sum: 0, count: 0 })
+      g.sum += Number(w.score)
+      g.count++
+    }
+    const result = {}
+    for (const [cid, g] of Object.entries(grouped)) {
+      if (g.count > 0) result[cid] = g.sum / g.count
+    }
+    canteenScores.value = result
+  } catch {
+    canteenScores.value = {}
+  }
+}
+
+function canteenScore(id) {
+  return canteenScores.value[id] ?? null
+}
+
+onMounted(fetchCanteenScores)
 
 // ========== 今日特价秒杀卡片 ==========
 const seckill = ref(null)
@@ -168,6 +197,9 @@ async function seckillNow() {
           <!-- Status badge -->
           <div class="canteen-tag">
             <span class="status-badge">营业中</span>
+            <span v-if="canteenScore(c.id) != null" class="score-badge" title="该食堂档口平均分">
+              <NIcon size="12" :component="StarOutline" /> {{ canteenScore(c.id).toFixed(1) }}
+            </span>
           </div>
 
           <!-- Text content overlaid on image -->
@@ -317,10 +349,18 @@ async function seckillNow() {
 /* Status badge */
 .canteen-tag {
   position: absolute; top: 14px; right: 14px; z-index: 2;
+  display: flex; align-items: center; gap: 6px;
 }
 .status-badge {
   font-size: 0.72rem; font-weight: 600; padding: 3px 12px;
   background: rgba(45,139,110,0.88); color: #fff;
+  border-radius: 20px;
+  backdrop-filter: blur(6px);
+}
+.score-badge {
+  display: flex; align-items: center; gap: 3px;
+  font-size: 0.72rem; font-weight: 700; padding: 3px 10px;
+  background: rgba(233,162,59,0.9); color: #fff;
   border-radius: 20px;
   backdrop-filter: blur(6px);
 }
