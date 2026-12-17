@@ -349,7 +349,7 @@ final_score = 0.85 * bayes + 0.15 * (5 * (1 - penalty))
 
 - **实现完成**：`TComplaint`/Mapper、`TMerchantLicense`/Mapper、`SlotParser`、`ComplaintController`（提交 / 我的 / 商户列表 / 处理）、`TrustController`（信任卡）、`ScoreRecalcTask` 接入准时率与惩罚、`app.score.*` 配置、前端档口页「信任卡」弹层。
 - **验收 4 条全过**：
-  1. 学生提交 2 条投诉，商户列表可见；`canteen_admin` 处理 food_safety 返回 **403**、处理 quality 返回 **200**；平台处理食安 **200**；提交时写 2 条 system 通知。
+  1. 学生提交 2 条投诉，商户列表可见；`canteen_admin` 处理 food_safety 返回 **HTTP 200 + 业务码 403**（项目统一返回风格，前端按 `res.code` 判断）、处理 quality 返回 200；平台处理食安 200；提交时写 2 条 system 通知。
   2. 两条投诉均成立后重算：窗口 1 的 final **3.39 → 2.71**（penalty=0.9，可量化降幅 -0.68）。
   3. `SlotParser` 单测 **5/5 通过**（正常 / 缺省 / 非法 / 跨零点 / 起止相同）。
   4. 信任卡缺数据：窗口 4 只返回 score/ratingCount，其余字段缺失；前端统一显示「暂无数据」，产物已构建并验证。

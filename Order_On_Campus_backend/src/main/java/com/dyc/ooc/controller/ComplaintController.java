@@ -189,6 +189,7 @@ public class ComplaintController {
         }
         boolean systemAdmin = StpUtil.hasRole("system_admin");
         if ("food_safety".equals(complaint.getType()) && !systemAdmin) {
+            // 项目统一返回风格：HTTP 仍 200，403 是响应体里的业务码；前端按 res.code 判断
             return SaResult.error("食品安全类投诉仅平台可判定").setCode(403);
         }
         if (!systemAdmin) {

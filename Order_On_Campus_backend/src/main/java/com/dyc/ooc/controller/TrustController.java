@@ -54,7 +54,7 @@ public class TrustController {
      * 信任卡。游客可读（GET /api/v1/windows/** 已在 SaTokenConfig 放行）。
      */
     @GetMapping("/{id}/trust")
-    @Operation(summary = "档口信任卡", description = "评分、准时率、近30天成立投诉、平均处理时长与资质；缺数据返回 null")
+    @Operation(summary = "档口信任卡", description = "评分、准时率、近30天成立投诉、平均处理时长与资质；缺数据为 null（全局 non_null，JSON 中表现为字段缺失）")
     public SaResult trust(@PathVariable("id") Long id) {
         TWindow window = windowService.getById(id);
         if (window == null) {
