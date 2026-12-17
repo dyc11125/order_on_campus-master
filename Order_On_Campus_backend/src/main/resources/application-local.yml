@@ -1,0 +1,26 @@
+# ============================================================
+# 日常运行档位（16GB 轻薄本）
+# ------------------------------------------------------------
+# 默认的 application.yml 是压测档位：Tomcat 500 线程、Druid 20 连接。
+# 这个文件只覆盖"日常自用"的那几项，其余配置仍从 application.yml 继承。
+#
+# 激活方式（二选一）：
+#   IDEA：运行配置里 Active profiles = local（已写入 .idea/workspace.xml）
+#   命令行：java -Xms256m -Xmx512m -jar xxx.jar --spring.profiles.active=local
+#
+# 压测时不要带 local —— 压测档的线程数下调会让 GC 先成为瓶颈。
+# ============================================================
+server:
+  tomcat:
+    threads:
+      max: 100
+      min-spare: 10
+    accept-count: 200
+    max-connections: 2000
+
+spring:
+  datasource:
+    druid:
+      initial-size: 2
+      min-idle: 2
+      max-active: 8

@@ -1,11 +1,17 @@
-version: "3.8"
-
 # =====================
 # 校园点餐系统 - Docker 部署
 # =====================
 # 使用方式：
 #   1. 在项目根目录创建 .env 文件（参考 .env.example）
-#   2. docker-compose up -d
+#   2. 服务按 profile 分档，启动命令必须带 --profile（不带则什么都不会起）：
+#        只起基础设施：docker compose --profile core up -d
+#        起全栈：      docker compose --profile core --profile app up -d
+#
+# 内存限额为什么用 mem_limit 而不用 deploy.resources.limits.memory：
+#   后者是 Compose Spec 的正规写法，但只在 swarm 模式下生效，非 swarm 运行
+#   需要额外加 --compatibility 才认；mem_limit 在非 swarm 下直接生效，更省事。
+#   预算依据：WSL2 总上限 4GB，core 三容器合计 1152MB，app 两服务合计 768MB；
+#   日常档后端不进容器（宿主 -Xmx512m），省下 640MB。
 # =====================
 
 services:
@@ -13,6 +19,8 @@ services:
   mysql:
     image: mysql:8.0
     container_name: ooc-mysql
+    profiles: ["core"]
+    mem_limit: 768m
     restart: always
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_PASSWORD}
@@ -37,6 +45,8 @@ services:
   redis:
     image: redis:7-alpine
     container_name: ooc-redis
+    profiles: ["core"]
+    mem_limit: 128m
     restart: always
     command: redis-server --appendonly yes
     ports:
@@ -48,6 +58,8 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     container_name: ooc-rabbitmq
+    profiles: ["core"]
+    mem_limit: 256m
     restart: always
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-order_app}
@@ -64,6 +76,8 @@ services:
       context: .
       dockerfile: ./deploy/backend/Dockerfile
     container_name: ooc-backend
+    profiles: ["app"]
+    mem_limit: 640m
     restart: always
     depends_on:
       mysql:
@@ -109,6 +123,8 @@ services:
       context: .
       dockerfile: ./deploy/frontend/Dockerfile
     container_name: ooc-frontend
+    profiles: ["app"]
+    mem_limit: 128m
     restart: always
     depends_on:
       - backend
