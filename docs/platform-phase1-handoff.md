@@ -312,6 +312,8 @@ if ("food_safety".equals(c.getType()) && !"system_admin".equals(role)) {
 ```
 理由：食安由商户自审，“放心点餐”就不成立。
 
+> 配套申诉设计（本期只设计、不实现）：`docs/complaint-appeal-design.md`。
+
 ### 5.3 惩罚接入评分（只做一条，不做黄牌红牌）
 
 在 `ScoreRecalcTask` 里：
