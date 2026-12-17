@@ -10,6 +10,7 @@ import com.dyc.ooc.mapper.TRankingSnapshotMapper;
 import com.dyc.ooc.service.TCanteenService;
 import com.dyc.ooc.service.TWindowService;
 import com.dyc.ooc.task.ScoreRecalcTask;
+import com.dyc.ooc.util.ScoreCalculator;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
@@ -108,9 +109,7 @@ public class RankingController {
             int rankNo = s.getRankNo();
             // 轮换规则：前 3 名原序；第 4–10 名在 4..10 内按周序号循环平移。
             // 库里永远存真实名次 rank_no，展示顺序只在这里算，历史快照可复原。
-            int displayOrder = rankNo <= 3
-                    ? rankNo
-                    : 4 + Math.floorMod(rankNo - 4 + weekIndex, 7);
+            int displayOrder = ScoreCalculator.displayOrder(rankNo, weekIndex);
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("windowId", s.getWindowId());

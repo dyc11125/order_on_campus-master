@@ -11,6 +11,7 @@ import com.dyc.ooc.mapper.TMerchantScoreMapper;
 import com.dyc.ooc.mapper.TOrderMapper;
 import com.dyc.ooc.mapper.TRankingSnapshotMapper;
 import com.dyc.ooc.mapper.TWindowMapper;
+import com.dyc.ooc.util.ScoreCalculator;
 import com.dyc.ooc.util.SlotParser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -126,15 +127,7 @@ public class ScoreRecalcTask {
                 weightedRatingSum = toNumber(agg.get("w_rating_sum")).doubleValue();
             }
 
-            BigDecimal bayes;
-            if (ratingCount == 0 || weightSum <= 0) {
-                bayes = siteMean;
-            } else {
-                BigDecimal numerator = PRIOR_WEIGHT.multiply(siteMean)
-                        .add(BigDecimal.valueOf(weightedRatingSum));
-                BigDecimal denominator = PRIOR_WEIGHT.add(BigDecimal.valueOf(weightSum));
-                bayes = numerator.divide(denominator, 2, RoundingMode.HALF_UP);
-            }
+            BigDecimal bayes = ScoreCalculator.bayes(siteMean, PRIOR_WEIGHT, weightSum, weightedRatingSum);
 
             // ===== 第 3 步：准时率 + 投诉惩罚 =====
             BigDecimal ontimeRate = calcOntimeRate(w.getId(), since30d);
@@ -153,10 +146,8 @@ public class ScoreRecalcTask {
             penalty = penalty.setScale(3, RoundingMode.HALF_UP);
 
             // final = 0.85*bayes + 0.15*(5*(1-penalty))
-            BigDecimal finalScore = finalBayesWeight.multiply(bayes)
-                    .add(finalPenaltyWeight.multiply(
-                            BigDecimal.valueOf(5).multiply(BigDecimal.ONE.subtract(penalty))))
-                    .setScale(2, RoundingMode.HALF_UP);
+            BigDecimal finalScore = ScoreCalculator.finalScore(
+                    bayes, penalty, finalBayesWeight, finalPenaltyWeight);
 
             TMerchantScore score = new TMerchantScore();
             score.setWindowId(w.getId());

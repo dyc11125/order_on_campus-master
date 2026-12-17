@@ -5,6 +5,7 @@ import com.dyc.ooc.domain.vo.PrepSuggestionVO;
 import com.dyc.ooc.mapper.TOrderMapper;
 import com.dyc.ooc.service.PrepSuggestionService;
 import com.dyc.ooc.service.TWindowService;
+import com.dyc.ooc.util.ScoreCalculator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
@@ -101,8 +102,8 @@ public class PrepSuggestionServiceImpl implements PrepSuggestionService {
             return vo;
         }
 
-        int p50 = percentile(quantities, 50);
-        int p90 = percentile(quantities, 90);
+        int p50 = ScoreCalculator.percentile(quantities, 50);
+        int p90 = ScoreCalculator.percentile(quantities, 90);
         vo.setP50(p50);
         vo.setP90(p90);
         vo.setSuggestQty(p90);
@@ -116,15 +117,6 @@ public class PrepSuggestionServiceImpl implements PrepSuggestionService {
             vo.setAdvice(advice);
         }
         return vo;
-    }
-
-    /**
-     * 最近秩百分位：p50/p90 对 <=28 个样本直接排序取位即可，不引第三方统计库。
-     */
-    private static int percentile(List<Integer> sorted, int p) {
-        int idx = (int) Math.ceil(p / 100.0 * sorted.size()) - 1;
-        idx = Math.max(0, Math.min(idx, sorted.size() - 1));
-        return sorted.get(idx);
     }
 
     /**
