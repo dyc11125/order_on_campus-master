@@ -1,0 +1,1 @@
+import{n as e}from"./request-BvR6u65N.js";var t={submit:t=>e.post(`/complaints`,t),my:()=>e.get(`/complaints/my`),list:t=>e.get(`/complaints`,{params:t}),handle:(t,n)=>e.put(`/complaints/${t}/handle`,n)};export{t};

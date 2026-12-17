@@ -1,0 +1,1 @@
+import{n as e}from"./request-BvR6u65N.js";var t={list:()=>e.get(`/cart`),add:t=>e.post(`/cart`,t),update:(t,n)=>e.put(`/cart/${t}`,n),remove:t=>e.delete(`/cart/${t}`),clear:()=>e.delete(`/cart`),batchRemove:t=>e.delete(`/cart/batch`,{data:{ids:t}})};export{t as cartApi};
