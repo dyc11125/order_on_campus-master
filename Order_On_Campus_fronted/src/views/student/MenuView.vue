@@ -8,7 +8,7 @@ import { useCartStore } from '@/store/cart'
 import { useUserStore } from '@/store/user'
 import {
   NSkeleton, NCard, NButton, NTag, NIcon, NInput, NEmpty, NBackTop,
-  NBadge, NSpace, NScrollbar, NRate, NDivider, NModal, useMessage
+  NBadge, NSpace, NScrollbar, NRate, NDivider, NModal, NPopover, useMessage
 } from 'naive-ui'
 import { SearchOutline, AddOutline, CartOutline, StarOutline, ArrowBackOutline, ChatbubbleOutline, CreateOutline, CheckmarkCircleOutline, FastFoodOutline } from '@vicons/ionicons5'
 
@@ -34,6 +34,18 @@ const myOrders = ref([])
 const loadingOrders = ref(false)
 const showOrderSelector = ref(false)
 const currentWindowId = computed(() => activeWindow.value?.id || windows.value[0]?.id)
+const trust = ref({})
+
+async function fetchTrust() {
+  const wid = currentWindowId.value
+  if (!wid) return
+  try {
+    const res = await windowApi.trust(wid)
+    trust.value = res.data || {}
+  } catch {
+    trust.value = {}
+  }
+}
 
 async function fetchReviews() {
   const wid = currentWindowId.value
@@ -210,7 +222,7 @@ async function addToCart(dish, event) {
             <div class="wc-sub">{{ w.subtitle || w.description?.slice(0,8) }}</div>
             <div class="wc-rating">
               <NIcon size="11" :component="StarOutline" />
-              {{ w.avgRating }}
+              {{ w.score != null ? Number(w.score).toFixed(1) : '暂无评分' }}
             </div>
           </button>
         </div>
@@ -218,8 +230,27 @@ async function addToCart(dish, event) {
         <!-- Window Title -->
         <div class="window-title-bar">
           <h3 class="window-title">{{ (activeWindow || windows[0])?.name }} · {{ (activeWindow || windows[0])?.subtitle || '' }}</h3>
-          <NTag size="small" round type="warning"><NIcon size="12" :component="StarOutline" style="margin-right:2px;" /> {{ (activeWindow || windows[0])?.avgRating }}</NTag>
+          <NTag v-if="(activeWindow || windows[0])?.score != null" size="small" round type="warning">
+            <NIcon size="12" :component="StarOutline" style="margin-right:2px;" />
+            {{ Number((activeWindow || windows[0]).score).toFixed(1) }}
+            <span v-if="(activeWindow || windows[0])?.ratingCount">（{{ (activeWindow || windows[0]).ratingCount }} 条评价）</span>
+          </NTag>
+          <NTag v-else size="small" round>暂无评分</NTag>
           <span style="color:var(--color-text-soft);font-size:0.85rem;">{{ windowDishes.length }} 个菜品</span>
+          <NPopover trigger="click" placement="bottom-start" @update:show="v => v && fetchTrust()">
+            <template #trigger>
+              <NButton size="small" round>信任卡</NButton>
+            </template>
+            <div style="width:280px;font-size:0.85rem;line-height:1.9;">
+              <div style="font-weight:600;margin-bottom:4px;">档口信任卡</div>
+              <div>评分：{{ trust.score != null ? Number(trust.score).toFixed(2) : '暂无数据' }}<span v-if="trust.ratingCount != null">（{{ trust.ratingCount }} 条评价）</span></div>
+              <div>准时率：{{ trust.ontimeRate != null ? (Number(trust.ontimeRate) * 100).toFixed(0) + '%' : '暂无数据' }}</div>
+              <div>近 30 天成立投诉：{{ trust.complaints30d ?? '暂无数据' }}</div>
+              <div>平均处理时长：{{ trust.avgHandleHours != null ? trust.avgHandleHours + ' 小时' : '暂无数据' }}</div>
+              <div>食品经营许可：{{ trust.license?.no || '暂无数据' }}</div>
+              <div v-if="trust.license">有效期：{{ trust.license.expireDate || '暂无数据' }} · {{ trust.license.verified ? '已核验' : '未核验' }}</div>
+            </div>
+          </NPopover>
           <NButton size="small" round @click="toggleReviews" :type="showReviews ? 'primary' : 'default'">
             <template #icon><NIcon :component="ChatbubbleOutline" /></template>评论{{ reviews.totalCount ? '('+reviews.totalCount+')' : '' }}
           </NButton>

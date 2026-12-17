@@ -16,6 +16,7 @@ export const userApi = {
 
 export const windowApi = {
   list: (params) => request.get('/windows/all', { params }),
+  trust: (id) => request.get(`/windows/${id}/trust`),
   create: (data) => request.post('/windows', data),
   update: (id, data) => request.put(`/windows/${id}`, data),
   remove: (id) => request.delete(`/windows/${id}`),
