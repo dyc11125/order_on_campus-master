@@ -27,13 +27,13 @@
       </elementProp>
     </TestPlan>
     <hashTree>
-      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="基线线程组(500)" enabled="true">
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="基线线程组" enabled="true">
         <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
         <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="循环控制器" enabled="true">
           <boolProp name="LoopController.continue_forever">false</boolProp>
           <stringProp name="LoopController.loops">1</stringProp>
         </elementProp>
-        <stringProp name="ThreadGroup.num_threads">500</stringProp>
+        <stringProp name="ThreadGroup.num_threads">${__P(threads,200)}</stringProp>
         <stringProp name="ThreadGroup.ramp_time">10</stringProp>
         <boolProp name="ThreadGroup.scheduler">false</boolProp>
         <stringProp name="ThreadGroup.duration"></stringProp>
@@ -180,9 +180,9 @@
             </collectionProp>
           </HeaderManager>
           <hashTree/>
-          <!-- 同步栅栏：500 线程全部到齐后同时下单（被 sampler 包含 → 只对下单生效） -->
+          <!-- 同步栅栏：线程全部到齐后同时下单（被 sampler 包含 → 只对下单生效）；groupSize 跟 -Jthreads 一致 -->
           <SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="同步栅栏-同时下单" enabled="true">
-            <stringProp name="groupSize">500</stringProp>
+            <stringProp name="groupSize">${__P(threads,200)}</stringProp>
             <stringProp name="timeoutInMs">120000</stringProp>
           </SyncTimer>
           <hashTree/>
