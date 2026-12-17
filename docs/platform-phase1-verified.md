@@ -1,5 +1,8 @@
 # 平台化一期验证记录
 
+> **演示入口**：命令、前端链接与 prepare → 验收 → restore 全流程见 `docs/demo-walkthrough.md`。
+> 开演前 `bash scripts/demo-orders.sh prepare`；演完 `bash scripts/demo-orders.sh restore`。
+
 > 用途：`docs/platform-phase1-handoff.md` 各步「实际跑过的命令 / SQL 输出 / 时间戳」留档。
 > 规则：只贴跑过的结果，测不出写「未测」；每节编号与交接单一致；交接单里只写结论，原始证据放这里。
 > 开始时间：2026-12-17
