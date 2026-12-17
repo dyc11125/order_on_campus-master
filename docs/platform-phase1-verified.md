@@ -400,3 +400,33 @@ W50 连续重建两次：总行数 **12 → 12**；分组 `global 6 / canteen 1:
 - `/rankings` 加入前端路由白名单，游客不再被踢回登录页；
 - 前端不再把业务码 403 当成登录过期（之前的实现会让商户处理食安投诉时被强制登出）；
 - 新页面路由 200，`ComplaintManage` / `PrepSuggestion` / `PlatformOps` / `OrderDetail` 产物均 200 且包含对应文案。
+
+## 可还原演示订单脚本（2026-12-17 实测）
+
+**文件**
+- `docs/sql/demo_orders_prepare.sql`：灌 14 天 × 2 单（28 单）
+- `docs/sql/demo_orders_restore.sql`：只删 `order_no LIKE 'DEMO-%'`
+- `scripts/demo-orders.sh`：`prepare|restore` 包装，自动触发重算/重建
+
+**用法**
+```bash
+bash scripts/demo-orders.sh prepare
+bash scripts/demo-orders.sh restore
+```
+
+**prepare 实测**
+- 28 单 / 14 天，日期为「今天前 15 天 ~ 前 2 天」，全部落在 28/30 天窗口内；
+- 每天总量在 120–220 波动，其中 210、220 两天偏高，保证 p90 ≠ p50；
+- 使用真实学生 `2024000` + 窗口 1 的真实菜品，价格/名称从 `t_dish` 取，不写生成列；
+- 2 单晚到 15 分钟 → `ontime_rate = 26/28 = 0.929`；
+- 重算后备餐接口：`samples=14`、`p50=150`、`p90=210`、`suggestQty=210`，模型建议耗时 **1.33s**；
+- 信任卡：`ontimeRate=0.929`。
+
+**restore 实测**
+- DEMO 订单 0 条、DEMO 明细 0 条，订单总数回到 **40**；
+- 重算后 `ontime_rate` 回到 `NULL`，备餐 `samples=0`；
+- 重建本周榜单成功。
+
+**注意**
+- 脚本不碰投诉。窗口 1 当前基线是 **final=3.24 / penalty=0.2**，因为库里有一条用户提交并成立的质量投诉（id=6，内容「米饭太少」）；不是脚本造成的。
+- 演示订单不是真实订单，勿用于统计或对外宣称。
