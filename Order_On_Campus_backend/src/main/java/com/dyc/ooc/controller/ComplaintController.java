@@ -16,6 +16,7 @@ import com.dyc.ooc.service.TCanteenService;
 import com.dyc.ooc.service.TNotificationService;
 import com.dyc.ooc.service.TOrderService;
 import com.dyc.ooc.service.TWindowService;
+import com.dyc.ooc.util.ComplaintPermission;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.slf4j.Slf4j;
@@ -188,15 +189,17 @@ public class ComplaintController {
             return SaResult.error("投诉不存在");
         }
         boolean systemAdmin = StpUtil.hasRole("system_admin");
-        if ("food_safety".equals(complaint.getType()) && !systemAdmin) {
+        // 平台账号不需要查管辖范围，避免多一次查询
+        boolean managedWindow = systemAdmin
+                || managedWindowIds(StpUtil.getLoginIdAsLong()).contains(complaint.getWindowId());
+        ComplaintPermission.Deny deny =
+                ComplaintPermission.check(complaint.getType(), systemAdmin, managedWindow);
+        if (deny == ComplaintPermission.Deny.FOOD_SAFETY_ONLY_PLATFORM) {
             // 项目统一返回风格：HTTP 仍 200，403 是响应体里的业务码；前端按 res.code 判断
             return SaResult.error("食品安全类投诉仅平台可判定").setCode(403);
         }
-        if (!systemAdmin) {
-            Set<Long> allowed = managedWindowIds(StpUtil.getLoginIdAsLong());
-            if (!allowed.contains(complaint.getWindowId())) {
-                return SaResult.error("无权处理该窗口投诉").setCode(403);
-            }
+        if (deny == ComplaintPermission.Deny.NOT_MANAGED_WINDOW) {
+            return SaResult.error("无权处理该窗口投诉").setCode(403);
         }
         if (complaint.getStatus() != null && complaint.getStatus() >= 2) {
             return SaResult.error("该投诉已处理");
