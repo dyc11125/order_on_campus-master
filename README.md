@@ -1,5 +1,7 @@
 # 校园点餐系统 Order On Campus
 
+[![CI](https://github.com/dyc11125/order_on_campus-master/actions/workflows/ci.yml/badge.svg)](https://github.com/dyc11125/order_on_campus-master/actions/workflows/ci.yml)
+
 一个前后端分离的校园食堂点餐平台：学生在线点餐取号，食堂管理员维护菜品与订单，系统管理员做全局管控。
 
 在基础订餐功能之上，本项目重点做完了三件**"能讲清楚为什么这么做"**的事：
