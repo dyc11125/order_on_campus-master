@@ -46,10 +46,11 @@ public class SecurityController {
     @PostMapping("/register")
     @Operation(summary = "用户注册", description = "新用户注册账号，提交用户信息完成注册")
     public SaResult studentRegister(@RequestBody TUser tUser){
-        log.info("学生注册{}",tUser);
         if (tUser == null){
             return SaResult.error("注册信息不能为空！请填写相关信息！");
         }
+        // 只记录学号，不记录密码（TUser.password 已加 @ToString.Exclude）
+        log.info("学生注册请求, userId={}", tUser.getUserId());
         TUser userId = tUserService.listByUserId(tUser.getUserId());
 
         if (userId != null){

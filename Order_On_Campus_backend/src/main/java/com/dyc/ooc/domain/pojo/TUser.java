@@ -8,6 +8,7 @@ import java.io.Serializable;
 import java.time.LocalDateTime;
 
 import lombok.Data;
+import lombok.ToString;
 
 /**
  * 用户表
@@ -33,8 +34,9 @@ public class TUser implements Serializable {
     private String username;
 
     /**
-     * 密码(BCrypt加密)
+     * 密码(BCrypt加密)；禁止出现在 toString / 日志里
      */
+    @ToString.Exclude
     private String password;
 
     /**

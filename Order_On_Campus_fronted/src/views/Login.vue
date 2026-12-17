@@ -69,7 +69,6 @@ function resetRegisterForm() {
 }
 
 async function doLogin() {
-  console.log('[doLogin] called', loginForm.value)
   if (!loginForm.value.userId || !loginForm.value.password) {
     msg.warning('请输入学号和密码')
     return
@@ -81,7 +80,8 @@ async function doLogin() {
     else if (data.role === 'canteen_admin') router.push('/admin')
     else router.push('/')
   } catch (e) {
-    console.error('[doLogin] error:', e)
+    // 不打印 e 本身：axios error.config.data 里会带请求体（含密码）
+    console.error('[doLogin] error:', e?.message || '登录失败')
   } finally { loading.value = false }
 }
 

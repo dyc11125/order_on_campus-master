@@ -60,7 +60,8 @@ async function doLogin() {
       await user.logout()
     }
   } catch (e) {
-    console.error('[adminLogin] error:', e)
+    // 不打印 e 本身：axios error.config.data 里会带请求体（含密码）
+    console.error('[adminLogin] error:', e?.message || '登录失败')
   } finally { loading.value = false }
 }
 </script>
