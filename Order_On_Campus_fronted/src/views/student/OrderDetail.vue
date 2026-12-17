@@ -3,7 +3,8 @@ import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi } from '@/api/order'
 import { evaluationApi } from '@/api/evaluation'
-import { NButton, NIcon, NCard, NTag, NEmpty, NText, NSteps, NStep, NRate, NInput, NModal, NDivider, useMessage } from 'naive-ui'
+import { complaintApi } from '@/api/complaint'
+import { NButton, NIcon, NCard, NTag, NEmpty, NText, NSteps, NStep, NRate, NInput, NModal, NDivider, NSelect, useMessage } from 'naive-ui'
 import { ChevronBackOutline, StarOutline, ChatboxOutline, CreateOutline, FastFoodOutline, NotificationsOutline, CheckmarkCircleOutline, WalletOutline, CloseCircleOutline, CashOutline } from '@vicons/ionicons5'
 import { startAlipayPay } from '@/utils/alipay'
 
@@ -17,6 +18,43 @@ const evalForm = ref({ rating: 5, content: '' })
 // 支付方式已收敛到支付宝，不再是用户可选项，所以这里不存 method 字段了
 const payForm = ref({ paying: false })
 const myEval = ref(null)
+
+// ===== 投诉 =====
+const showComplaint = ref(false)
+const complaintTypes = [
+  { label: '餐品质量', value: 'quality' },
+  { label: '食品安全', value: 'food_safety' },
+  { label: '出餐超时', value: 'timeout' },
+  { label: '服务态度', value: 'service' },
+]
+const complaintForm = ref({ type: 'quality', content: '', submitting: false })
+
+function openComplaint() {
+  complaintForm.value = { type: 'quality', content: '', submitting: false }
+  showComplaint.value = true
+}
+
+async function submitComplaint() {
+  if (!complaintForm.value.content.trim()) {
+    msg.warning('请填写投诉内容')
+    return
+  }
+  complaintForm.value.submitting = true
+  try {
+    await complaintApi.submit({
+      orderId: order.value.orderId,
+      windowId: order.value.windowInfo?.id,
+      type: complaintForm.value.type,
+      content: complaintForm.value.content.trim(),
+    })
+    msg.success('投诉已提交，商户会收到通知')
+    showComplaint.value = false
+  } catch {
+    // 拦截器已提示
+  } finally {
+    complaintForm.value.submitting = false
+  }
+}
 
 const statusMap = { 0: '待支付', 1: '待制作', 2: '待取餐', 3: '已取餐', 4: '已取消' }
 
@@ -180,6 +218,13 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
       </NCard>
     </div>
 
+    <!-- 投诉：已制作完成 / 已取餐可投诉 -->
+    <div v-if="order.status === 2 || order.status === 3" style="margin-bottom:var(--space-lg);text-align:center;">
+      <NButton size="large" round type="error" ghost @click="openComplaint">
+        <template #icon><NIcon :component="NotificationsOutline" /></template>投诉本单
+      </NButton>
+    </div>
+
     <!-- Payment Modal -->
     <NModal v-model:show="showPay" preset="card" title="确认支付" style="width:480px;border-radius:var(--radius-xl);">
       <div style="display:flex;flex-direction:column;gap:20px;">
@@ -231,6 +276,18 @@ onUnmounted(() => { if (timer) clearInterval(timer) })
         </div>
         <NInput v-model:value="evalForm.content" type="textarea" placeholder="说说你的用餐体验..." :autosize="{ minRows: 3 }" />
         <NButton type="primary" size="large" round block @click="submitEval">提交评价</NButton>
+      </div>
+    </NModal>
+
+    <!-- Complaint Modal -->
+    <NModal v-model:show="showComplaint" preset="card" title="投诉本单" style="width:460px;border-radius:var(--radius-xl);">
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <NSelect v-model:value="complaintForm.type" :options="complaintTypes" />
+        <NInput v-model:value="complaintForm.content" type="textarea" placeholder="请描述遇到的问题..."
+                :autosize="{ minRows: 3 }" maxlength="500" show-count />
+        <NButton type="error" size="large" round block :loading="complaintForm.submitting" @click="submitComplaint">
+          提交投诉
+        </NButton>
       </div>
     </NModal>
   </div>

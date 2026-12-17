@@ -29,6 +29,8 @@ const routes = [
   { path: '/admin/dishes', name: 'DishManage', component: () => import('@/views/admin/DishManage.vue'), meta: { role: 'canteen_admin' } },
   { path: '/admin/orders', name: 'AdminOrders', component: () => import('@/views/admin/OrderManage.vue'), meta: { role: 'canteen_admin' } },
   { path: '/admin/evaluations', name: 'AdminEvaluation', component: () => import('@/views/admin/EvaluationView.vue'), meta: { role: 'canteen_admin' } },
+  { path: '/admin/complaints', name: 'AdminComplaints', component: () => import('@/views/admin/ComplaintManage.vue'), meta: { role: 'canteen_admin' } },
+  { path: '/admin/prep', name: 'AdminPrep', component: () => import('@/views/admin/PrepSuggestion.vue'), meta: { role: 'canteen_admin' } },
   { path: '/admin/stats', name: 'AdminStats', component: () => import('@/views/admin/StatsView.vue'), meta: { role: 'canteen_admin' } },
 
   // System Admin
@@ -36,6 +38,9 @@ const routes = [
   { path: '/system/seckill', name: 'SystemSeckill', component: () => import('@/views/system/SeckillManage.vue'), meta: { role: 'system_admin' } },
   { path: '/system/windows', name: 'SystemWindows', component: () => import('@/views/system/WindowManage.vue'), meta: { role: 'system_admin' } },
   { path: '/system/users', name: 'SystemUsers', component: () => import('@/views/system/UserManage.vue'), meta: { role: 'system_admin' } },
+  { path: '/system/complaints', name: 'SystemComplaints', component: () => import('@/views/admin/ComplaintManage.vue'), meta: { role: 'system_admin' } },
+  { path: '/system/prep', name: 'SystemPrep', component: () => import('@/views/admin/PrepSuggestion.vue'), meta: { role: 'system_admin' } },
+  { path: '/system/ops', name: 'SystemOps', component: () => import('@/views/system/PlatformOps.vue'), meta: { role: 'system_admin' } },
   { path: '/system/stats', name: 'SystemStats', component: () => import('@/views/system/SystemStats.vue'), meta: { role: 'system_admin' } },
 
   // 404
@@ -73,7 +78,7 @@ router.beforeEach((to, _from, next) => {
   }
 
   // ---- 公开路径：游客可访问 ----
-  const publicPaths = ['/', '/canteen/', '/login', '/admin-login', '/forgot-password', '/profile', '/seckill']
+  const publicPaths = ['/', '/canteen/', '/login', '/admin-login', '/forgot-password', '/profile', '/seckill', '/rankings']
   const isPublic = publicPaths.some(p => {
     if (p === '/') return to.path === '/'
     return to.path === p || to.path.startsWith(p)

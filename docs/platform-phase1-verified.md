@@ -384,3 +384,19 @@ W50 连续重建两次：总行数 **12 → 12**；分组 `global 6 / canteen 1:
   命令写在 `demo_platform_phase1.sql` 末尾的注释里。
 - **验证**：`/rankings` 路由 200；`RankingView-Sd07ahg8.js` / `CanteenList-ysDcFaNu.js` 均 200
   且包含对应文案；`GET /windows/1/trust` 已返回 license。
+
+### 页面化演示入口（2026-12-17 补充）
+
+不再需要 Swagger/curl 复制 token，常用操作都有页面：
+
+| 功能 | 页面 | 说明 |
+|---|---|---|
+| 学生提交投诉 | 订单详情 `/orders/{id}` | 状态 2/3 显示「投诉本单」，选类型 + 填内容即可 |
+| 商户/平台处理投诉 | `/admin/complaints`、`/system/complaints` | 列表、状态筛选、处理弹窗；食安类商户提交会被业务码 403 拒绝 |
+| 商户/平台备餐建议 | `/admin/prep`、`/system/prep` | 选窗口 + 日期 → 生成 p50/p90/建议 |
+| 平台运维 | `/system/ops` | 「重算今日评分」「重建本周榜单」按钮 |
+
+配套修复：
+- `/rankings` 加入前端路由白名单，游客不再被踢回登录页；
+- 前端不再把业务码 403 当成登录过期（之前的实现会让商户处理食安投诉时被强制登出）；
+- 新页面路由 200，`ComplaintManage` / `PrepSuggestion` / `PlatformOps` / `OrderDetail` 产物均 200 且包含对应文案。

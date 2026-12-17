@@ -32,6 +32,8 @@ const adminMenu = [
   { label: '菜品管理', key: '/admin/dishes', icon: FastFoodOutline },
   { label: '订单管理', key: '/admin/orders', icon: CartOutline },
   { label: '评价管理', key: '/admin/evaluations', icon: PeopleOutline },
+  { label: '投诉工单', key: '/admin/complaints', icon: NotificationsOutline },
+  { label: '备餐建议', key: '/admin/prep', icon: FastFoodOutline },
   { label: '数据统计', key: '/admin/stats', icon: BarChartOutline },
 ]
 const systemMenu = [
@@ -39,6 +41,9 @@ const systemMenu = [
   { label: '窗口管理', key: '/system/windows', icon: GridOutline },
   { label: '秒杀管理', key: '/system/seckill', icon: FlashOutline },
   { label: '用户管理', key: '/system/users', icon: PeopleOutline },
+  { label: '投诉工单', key: '/system/complaints', icon: NotificationsOutline },
+  { label: '备餐建议', key: '/system/prep', icon: FastFoodOutline },
+  { label: '平台运维', key: '/system/ops', icon: SettingsOutline },
   { label: '全局统计', key: '/system/stats', icon: BarChartOutline },
 ]
 
