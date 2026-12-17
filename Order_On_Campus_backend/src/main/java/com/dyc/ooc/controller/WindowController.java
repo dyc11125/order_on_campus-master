@@ -7,6 +7,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.dyc.ooc.domain.pojo.TCanteen;
 import com.dyc.ooc.domain.pojo.TUser;
 import com.dyc.ooc.domain.pojo.TWindow;
+import com.dyc.ooc.mapper.TMerchantScoreMapper;
 import com.dyc.ooc.service.TCanteenService;
 import com.dyc.ooc.service.TUserService;
 import com.dyc.ooc.service.TWindowService;
@@ -16,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,6 +37,9 @@ public class WindowController {
 
     @Autowired
     private TUserService tUserService;
+
+    @Autowired
+    private TMerchantScoreMapper merchantScoreMapper;
 
     /**
      * 获取当前管理员管理的窗口列表
@@ -126,6 +131,30 @@ public class WindowController {
             }
             w.setAdminName(admin != null && admin.getRealName() != null && !admin.getRealName().isEmpty()
                     ? admin.getRealName() : admin != null ? admin.getUsername() : null);
+        }
+        // 列表展示字段：评分——一次性取「最新一天」的快照批量回填，
+        // 不在循环里逐条查库（见 docs/sql/migrate_platform_phase1.sql 决策 1 与第 1 步 3.4）
+        List<Map<String, Object>> snapshotRows = merchantScoreMapper.selectLatestSnapshots();
+        Map<Long, Map<String, Object>> snapshotByWindow = new HashMap<>();
+        for (Map<String, Object> row : snapshotRows) {
+            Object wid = row.get("windowId");
+            if (wid instanceof Number) {
+                snapshotByWindow.put(((Number) wid).longValue(), row);
+            }
+        }
+        for (TWindow w : list) {
+            Map<String, Object> row = snapshotByWindow.get(w.getId());
+            if (row == null) {
+                continue;
+            }
+            Object finalScore = row.get("finalScore");
+            if (finalScore != null) {
+                w.setScore(new BigDecimal(finalScore.toString()));
+            }
+            Object ratingCount = row.get("ratingCount");
+            if (ratingCount instanceof Number) {
+                w.setRatingCount(((Number) ratingCount).intValue());
+            }
         }
         return SaResult.data(list);
     }

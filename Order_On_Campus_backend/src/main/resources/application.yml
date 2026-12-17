@@ -161,6 +161,25 @@ logging:
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{50} - %msg%n"
 
+# ============ 评分 / 榜单参数（平台化一期） ============
+# 惩罚与权重全部可调，不硬编码在代码里；改完重启生效。
+app:
+  score:
+    # final = 0.85*bayes + 0.15*(5*(1-penalty))
+    final-bayes-weight: 0.85
+    final-penalty-weight: 0.15
+    # penalty = min(上限, 0.2*近30天成立投诉数 + 0.5*其中食安成立数)
+    complaint-penalty: 0.2
+    food-safety-penalty: 0.5
+    penalty-max: 1.0
+  # 备餐建议的模型配置（key 放 .env，不进仓库）
+  llm:
+    api-key: ${DEEPSEEK_API_KEY:}
+    base-url: ${DEEPSEEK_BASE_URL:https://api.deepseek.com}
+    model: ${DEEPSEEK_MODEL:deepseek-chat}
+    # 读超时；超时即降级，接口仍返回数值
+    timeout-ms: ${DEEPSEEK_TIMEOUT_MS:4000}
+
 # ============ WebSocket 配置 ============
 # 生产环境设置 WEBSOCKET_ALLOWED_ORIGINS 限制跨域来源
 websocket:

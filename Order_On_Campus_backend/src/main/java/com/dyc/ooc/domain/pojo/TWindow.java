@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 import lombok.Data;
@@ -72,6 +73,18 @@ public class TWindow implements Serializable {
      * 更新时间
      */
     private LocalDateTime updateTime;
+
+    /**
+     * 档口评分（非数据库字段，来自最新一天的评分快照，列表批量回填）
+     */
+    @TableField(exist = false)
+    private BigDecimal score;
+
+    /**
+     * 评分条数（非数据库字段，来自最新一天的评分快照）
+     */
+    @TableField(exist = false)
+    private Integer ratingCount;
 
     @TableField(exist = false)
     private static final long serialVersionUID = 1L;

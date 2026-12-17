@@ -64,7 +64,8 @@ public class SaTokenConfig implements WebMvcConfigurer {
                         && (path.startsWith("/api/v1/canteens")
                         || path.startsWith("/api/v1/dishes")
                         || path.startsWith("/api/v1/windows")
-                        || path.startsWith("/api/v1/seckill"));
+                        || path.startsWith("/api/v1/seckill")
+                        || path.startsWith("/api/v1/rankings"));
                 // 写操作与其余接口一律需要登录（管理员角色由 @SaCheckRole 控制）
                 if (!guestReadableGet) {
                     StpUtil.checkLogin();
