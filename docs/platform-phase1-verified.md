@@ -371,3 +371,16 @@ W50 连续重建两次：总行数 **12 → 12**；分组 `global 6 / canteen 1:
 - **key 未进仓库**：写在 `.env`（gitignored），`.env.example` 只有占位符；代码日志不打印 key。
 - 失败处理：连接超时 2s / 读超时 4s；超时、非 200、解析失败、空内容都走降级，不重试。
 - 本步无前端要求，未做页面；接口需登录（`canteen_admin` / `system_admin`）。
+
+## 演示补充（2026-12-17）
+
+- **学生端榜单页**：新增 `/rankings`（`RankingView.vue`），支持全站榜与各食堂榜、前 3 高亮、
+  按 `displayOrder` 展示；顶部导航增加「本周榜单」入口，游客可访问。
+- **食堂列表分数徽标**：`CanteenList.vue` 取 `/windows/all` 的最新评分，按食堂求档口均分，
+  卡片右上角显示（无分不显示）。
+- **资质演示数据**：`docs/sql/demo_platform_phase1.sql` 为窗口 1/2/3 各写一条演示资质
+  （非真实许可证号，可重复执行）；信任卡已能返回 `license`。
+- **演示前提醒**：投诉链路建议现场提交；准时率演示需把一条已取餐订单挪到近 30 天，
+  命令写在 `demo_platform_phase1.sql` 末尾的注释里。
+- **验证**：`/rankings` 路由 200；`RankingView-Sd07ahg8.js` / `CanteenList-ysDcFaNu.js` 均 200
+  且包含对应文案；`GET /windows/1/trust` 已返回 license。
