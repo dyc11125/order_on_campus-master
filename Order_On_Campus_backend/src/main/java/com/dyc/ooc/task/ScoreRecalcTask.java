@@ -38,8 +38,10 @@ import java.util.Map;
  * 口径（详见 docs/platform-phase1-handoff.md 第 1 步 + docs/sql/migrate_platform_phase1.sql 决策 1）：
  * <ul>
  *   <li>只统计有订单的评价，同一订单只取最新一条（TEvaluationMapper.selectAggByWindow）；</li>
- *   <li>贝叶斯平滑：bayes = (20*m + Σ rating*weight) / (20 + Σ weight)，无评价时 bayes = m；</li>
- *   <li>m = <b>今天之前最新一天</b>的全站均分，首日（无历史快照）用 3.0 冷启动。
+ *   <li>贝叶斯平滑：bayes = (priorWeight*m + Σ rating*weight) / (priorWeight + Σ weight)，
+ *       无评价时 bayes = m；先验权重来自 {@code app.score.prior-weight}；</li>
+ *   <li>m = <b>今天之前最新一天</b>的全站均分，首日（无历史快照）用
+ *       {@code app.score.cold-start-score} 冷启动（默认 3.0）。</li>
  *       注意：不能取"当天已存在记录的平均"——当天的快照就是本任务写的，同一天重跑会把
  *       上一次结果算进 m，所有无评价档口的分数都会变，违反验收④「连跑两次值不变」；</li>
  *   <li>本步 final_score = bayes，准时率与投诉惩罚在第 3 步接入。</li>
@@ -51,11 +53,19 @@ import java.util.Map;
 @Component
 public class ScoreRecalcTask {
 
-    /** 贝叶斯先验权重：相当于先塞 20 条「全站均分」的虚拟评价 */
-    private static final BigDecimal PRIOR_WEIGHT = BigDecimal.valueOf(20);
+    /**
+     * 贝叶斯先验权重：相当于先塞 N 条「全站均分」的虚拟评价。
+     * 当前为经验值，待真实数据校准；改配置即可，不用改代码。
+     */
+    @Value("${app.score.prior-weight:20}")
+    private BigDecimal priorWeight;
 
-    /** 冷启动先验分（首日无历史快照） */
-    private static final BigDecimal COLD_START_SCORE = new BigDecimal("3.0");
+    /**
+     * 冷启动先验分（首日无历史快照）。
+     * 当前为经验值，待真实数据校准；改配置即可，不用改代码。
+     */
+    @Value("${app.score.cold-start-score:3.0}")
+    private BigDecimal coldStartScore;
 
     @Autowired
     private TEvaluationMapper evaluationMapper;
@@ -107,8 +117,8 @@ public class ScoreRecalcTask {
         LocalDate today = LocalDate.now();
         BigDecimal siteMean = merchantScoreMapper.selectPriorMeanBefore(today);
         if (siteMean == null) {
-            siteMean = COLD_START_SCORE;
-            log.info("评分快照无历史先验，使用冷启动默认值 {}", COLD_START_SCORE);
+            siteMean = coldStartScore;
+            log.info("评分快照无历史先验，使用冷启动默认值 {}", coldStartScore);
         }
 
         List<TWindow> windows = windowMapper.selectList(
@@ -127,7 +137,7 @@ public class ScoreRecalcTask {
                 weightedRatingSum = toNumber(agg.get("w_rating_sum")).doubleValue();
             }
 
-            BigDecimal bayes = ScoreCalculator.bayes(siteMean, PRIOR_WEIGHT, weightSum, weightedRatingSum);
+            BigDecimal bayes = ScoreCalculator.bayes(siteMean, priorWeight, weightSum, weightedRatingSum);
 
             // ===== 第 3 步：准时率 + 投诉惩罚 =====
             BigDecimal ontimeRate = calcOntimeRate(w.getId(), since30d);

@@ -172,6 +172,9 @@ app:
     complaint-penalty: 0.2
     food-safety-penalty: 0.5
     penalty-max: 1.0
+    # 贝叶斯先验权重与冷启动分：当前为经验值，待真实数据校准
+    prior-weight: 20
+    cold-start-score: 3.0
   # 备餐建议的模型配置（key 放 .env，不进仓库）
   llm:
     api-key: ${DEEPSEEK_API_KEY:}
