@@ -95,7 +95,7 @@ public class SaTokenConfig implements WebMvcConfigurer {
                 // /druid/、/swagger-ui/、/v3/api-docs、/docs 和 /api/v1/**。
                 // 列在这里是让「不拦哪些路径」这份名单保持完整、可一眼审完，
                 // 不要按"少写一个就会 401"去理解（少写不会 401，但名单会变得不可信）。
-                "/", "/login", "/cart", "/profile", "/seckill",
+                "/", "/login", "/cart", "/profile", "/seckill", "/rankings",
                 "/orders", "/orders/**",
                 "/canteen/**",
                 "/admin", "/admin/**",
