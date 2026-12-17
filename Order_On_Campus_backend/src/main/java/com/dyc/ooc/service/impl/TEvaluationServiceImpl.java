@@ -52,6 +52,8 @@ public class TEvaluationServiceImpl extends ServiceImpl<TEvaluationMapper, TEval
             throw new RuntimeException("订单尚未取餐，无法评价");
         }
         // 3. 保存评价（支持同一订单多次评价）
+        //    ⚠️ 榜单/评分聚合必须按 order_id 去重、只取最新一条，
+        //    口径见 docs/sql/migrate_platform_phase1.sql 顶部「决策 1」
         TEvaluation evaluation = new TEvaluation();
         evaluation.setOrderId(orderId);
         evaluation.setUserId(userId);
@@ -205,6 +207,9 @@ public class TEvaluationServiceImpl extends ServiceImpl<TEvaluationMapper, TEval
 
     public TEvaluation submitWindowReview(Long userId, Long windowId, Long orderId,
                                            Integer rating, String content) {
+        // ⚠️ 榜单口径（docs/sql/migrate_platform_phase1.sql 决策 1）：
+        //    本方法允许 orderId=null（不校验订单），这类窗口级评价只用于详情页展示，
+        //    不计入评分/榜单聚合；聚合只统计 order_id IS NOT NULL 且按订单去重后的最新一条。
         // 如果指定了订单，校验归属
         if (orderId != null) {
             TOrder order = tOrderService.getById(orderId);
